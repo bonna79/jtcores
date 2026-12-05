@@ -85,8 +85,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          submodules: 'recursive'
+          submodules: false
           token: ${{ secrets.PAT || github.token }}
+
+      - id: submodules
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          for p in $(git config -f .gitmodules --get-regexp '\.path$' | awk '{print $2}'); do
+            if [[ "$p" == modules/jt539 ]]; then continue; fi
+            git submodule update --init --recursive --depth 1 "$p" || echo "WARNING: skipped $p"
+          done
 
       - id: compile
         run: |
