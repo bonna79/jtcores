@@ -1,6 +1,4 @@
-# Remember to update JTFRAME_SKIP when adding
-# or removing betas
-cps3:     [ mister, pocket ]
+
 harier:   [ mister, pocket ]
 taitox:   [ mister, pocket ]
 meikyu:   [ mister, pocket ]
