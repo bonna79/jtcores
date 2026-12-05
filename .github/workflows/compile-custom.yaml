@@ -11,6 +11,10 @@ on:
         description: Comma-separated FPGA targets
         required: true
         type: string
+      rbfname:
+        description: Optional new RBF name (renames the RBF and patches the MRA files)
+        required: false
+        type: string
 
 jobs:
   # Compilation jobs do not run in the private mirror.
@@ -119,6 +123,33 @@ jobs:
           path: log
           retention-days: 7
           if-no-files-found: warn
+
+      - id: package
+        if: ${{ inputs.rbfname != '' }}
+        env:
+          RBFNAME: ${{ inputs.rbfname }}
+        run: |
+          set -e
+          [[ "$RBFNAME" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "Invalid rbfname"; exit 1; }
+          sudo chown -R "$(id -u):$(id -g)" release
+          rbf=$(find release -name '*.rbf' | head -1)
+          test -n "$rbf"
+          old=$(basename "$rbf" .rbf)
+          mkdir -p package/_Arcade/cores
+          cp "$rbf" "package/_Arcade/cores/$RBFNAME.rbf"
+          if [ -d release/mra ]; then cp -r release/mra/. package/_Arcade/; fi
+          find package/_Arcade -name '*.mra' -print0 | xargs -0 -r sed -i -E "s#<rbf>[^<]*</rbf>#<rbf>$RBFNAME</rbf>#"
+          echo "RBF $old -> $RBFNAME"
+          echo "MRA: $(find package/_Arcade -name '*.mra' | wc -l)"
+          grep -rhoE '<rbf>[^<]*</rbf>' package/_Arcade | sort | uniq -c
+
+      - id: upload-package
+        if: ${{ inputs.rbfname != '' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: package-${{ matrix.target }}-${{ matrix.core }}-${{ inputs.rbfname }}
+          path: package
+          retention-days: 7
 
       - id: upload
         uses: actions/upload-artifact@v6
