@@ -7,10 +7,13 @@ params:
   - { name: SPRRAM,       value: 23'h4_40000 }
 clocks:
   clk:
-    # 2 x 512 x 262 x 59.59949 Hz: matches the MAME/PCB frame rate
-    # (42.954545 MHz / 6 / 455 / 264) while keeping the CPS1-style
-    # 512x262 raster. 16 MHz gave 59.637 Hz (+0.064%).
-    - freq: 15.989828 MHz
+    # 112 MHz * 449/3145 = 15.98982 MHz = 2 x 512 x 262 x 59.59948 Hz:
+    # matches the MAME/PCB frame rate (42.954545 MHz / 6 / 455 / 264,
+    # -0.2 ppm) while keeping the CPS1-style 512x262 raster. 16 MHz gave
+    # 59.637 Hz (+0.064%). An explicit small fraction keeps the clock
+    # enable counter at 13 bits instead of 17 for a 'freq' entry.
+    - mul: 449
+      div: 3145
       outputs: [ std2_cen, std_cen ]
   clk48:
     - freq: 25 MHz
