@@ -192,8 +192,12 @@ assign st_dout       = st_ppu;
 assign cpuba0_flush  = sprdma_flush_req;
 assign sprdma_go_dma = sprdma_flush_pending & cpuba0_flush_done;
 assign sprdma_busy   = sprdma_flush_pending | sprdma_dma_busy;
-assign pxl_cen       = std_cen;
-assign pxl2_cen      = std2_cen;
+// The video pixel enables are std_cen/std2_cen delayed by one clock, so the
+// raw std_cen tells the line buffer one clock in advance that pxl_cen comes.
+reg pxl_cen_r=0, pxl2_cen_r=0;
+always @(posedge clk) { pxl_cen_r, pxl2_cen_r } <= { std_cen, std2_cen };
+assign pxl_cen       = pxl_cen_r;
+assign pxl2_cen      = pxl2_cen_r;
 assign lhbl          = ~cps1_hb;
 assign lvbl          = ~cps1_vb;
 // temporary work around for colmix to prevent the first pixel after lhbl
@@ -550,6 +554,7 @@ jtcps3_scene u_scene(
     .rst         ( rst            ),
     .clk         ( clk            ),
     .pxl_cen     ( pxl_cen        ),
+    .pxl_pre     ( std_cen        ),
 
     .ln_hs       ( ln_hs          ),
     .ln_vs       ( ln_vs          ),
