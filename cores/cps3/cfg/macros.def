@@ -1,5 +1,5 @@
 CORENAME=JTCPS3
-JTFRAME_RATE=59.64
+JTFRAME_RATE=59.5995
 JTFRAME_SKIP_RATE_TEST
 
 JTFRAME_MR_DDRLOAD
@@ -30,7 +30,7 @@ JTFRAME_HEADER=32
 JTFRAME_PLL=jtframe_pll7000
 JTFRAME_CLK48
 JTFRAME_SDRAM96
-# mem.yaml generates std_cen at 112 MHz / 14 = 8 MHz.
+# mem.yaml generates std_cen at ~7.995 MHz (112 MHz * n/m) for a 59.5995 Hz frame.
 JTFRAME_HSIZE_DIV=14
 
 
