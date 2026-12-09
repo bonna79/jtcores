@@ -33,6 +33,11 @@ JTFRAME_SDRAM96
 # mem.yaml generates std_cen at ~7.995 MHz (112 MHz * n/m) for a 59.5995 Hz frame.
 JTFRAME_HSIZE_DIV=14
 
+# MiSTer scaler: nearest-neighbour instead of bilinear when downscaling.
+# The 384x224 picture is never downscaled on HDMI, but the bilinear
+# multipliers on the scaler input side run on the 112 MHz core clock and
+# were the worst setup paths (-0.26 to -0.44 ns) once the core paths were fixed.
+MISTER_DOWNSCALE_NN
 
 JTFRAME_EASY_STA
 [mist|sidi|pocket|sidi128]
