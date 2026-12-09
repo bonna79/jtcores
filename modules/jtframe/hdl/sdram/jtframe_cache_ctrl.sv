@@ -191,7 +191,23 @@ wire [127:0]    flush_rd_resp_word = pack_data(req_q, flush_rd_off_l);
 assign miss_busy = st != S_IDLE;
 assign fill_done = fill_tail_seen;
 assign fill_word = stream_word;
-assign req_addr  = req_load_addr ? req_addr_n : req_ram_addr_l;
+wire [RAM_BYTEW-1:0] req_addr_sel = req_load_addr ? req_addr_n : req_ram_addr_l;
+// During S_LOOKUP the data RAM is read at the looked-up set and offset whether
+// the access hits or not: only the way bits (the top ones) depend on the tag
+// compare. On a miss the read data is discarded, as S_RD_RESP is only reached
+// after a hit in S_LOOKUP or after S_POSTFILL_WAIT reloads the address. With a
+// way-banked data RAM this keeps the tag compare out of the RAM address path.
+wire [RAM_BYTEW-1:0] lookup_baddr = req_baddr(BW'(lookup_set), req_off_l);
+wire                 lookup_rd    = st == S_LOOKUP && !flush_rd_resp;
+generate
+    if( WAY_BITS > 0 && WAY_BITS < RAM_BYTEW ) begin : g_lookup_addr
+        assign req_addr = lookup_rd ?
+            { req_addr_sel[RAM_BYTEW-1 -: WAY_BITS], lookup_baddr[RAM_BYTEW-WAY_BITS-1:0] } :
+            req_addr_sel;
+    end else begin : g_plain_addr
+        assign req_addr = req_addr_sel;
+    end
+endgenerate
 assign stream_addr = |stream_we ? stream_wr_addr :
                      stream_load_addr ? stream_addr_n : stream_ram_addr_l;
 assign tag_rd_set = st == S_IDLE && req_valid ? front_req_set :

@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Date: 16-4-2026 */
 
-module jtframe_cache_data #(parameter
+module jtframe_cache_data_ram #(parameter
     DW     = 8,
     ENDIAN = 0,
     AW0    = 0,
@@ -136,6 +136,90 @@ end else begin : g_data_ram16
     assign stream_q1 = 32'd0;
     assign stream_q2 = 32'd0;
     assign stream_q3 = 32'd0;
+end
+endgenerate
+
+endmodule
+
+// Cache data RAM. With BANKW>0 the RAM is split in 2**BANKW banks selected by
+// the top address bits, which hold the way number. Every bank is read at the
+// same low address and the bank output is selected with the registered top
+// bits, so the tag hit logic only drives that select register and not the
+// address of the data RAM blocks. Writes on the req port are gated with
+// req_wr_bank, which the controller drives from its registered address.
+module jtframe_cache_data #(parameter
+    DW     = 8,
+    ENDIAN = 0,
+    AW0    = 0,
+    ADDRW  = 8,
+    BANKW  = 0,
+    BKW    = BANKW < 1 ? 1 : BANKW
+)(
+    input                   clk,
+    input      [ADDRW-1:0]  req_addr,
+    input      [BKW-1:0]    req_wr_bank,
+    input      [15:0]       req_we,
+    input      [127:0]      req_wdata,
+    output     [127:0]      req_q,
+    input      [ADDRW-1:0]  stream_addr,
+    input      [15:0]       stream_we,
+    input      [127:0]      stream_wdata,
+    output     [127:0]      stream_q
+);
+
+generate
+if( BANKW == 0 ) begin : g_single
+    jtframe_cache_data_ram #(
+        .DW    ( DW     ),
+        .ENDIAN( ENDIAN ),
+        .AW0   ( AW0    ),
+        .ADDRW ( ADDRW  )
+    ) u_ram (
+        .clk         ( clk          ),
+        .req_addr    ( req_addr     ),
+        .req_we      ( req_we       ),
+        .req_wdata   ( req_wdata    ),
+        .req_q       ( req_q        ),
+        .stream_addr ( stream_addr  ),
+        .stream_we   ( stream_we    ),
+        .stream_wdata( stream_wdata ),
+        .stream_q    ( stream_q     )
+    );
+end else begin : g_banked
+    localparam integer LOWW  = ADDRW - BANKW;
+    localparam integer BANKS = 1 << BANKW;
+    reg  [BANKW-1:0] req_bank_l, stream_bank_l;
+    wire [BANKW-1:0] stream_bank = stream_addr[ADDRW-1 -: BANKW];
+    wire [127:0]     bank_req_q    [0:BANKS-1];
+    wire [127:0]     bank_stream_q [0:BANKS-1];
+
+    always @(posedge clk) begin
+        req_bank_l    <= req_addr[ADDRW-1 -: BANKW];
+        stream_bank_l <= stream_bank;
+    end
+
+    assign req_q    = bank_req_q[req_bank_l];
+    assign stream_q = bank_stream_q[stream_bank_l];
+
+    genvar k;
+    for( k=0; k<BANKS; k=k+1 ) begin : g_bank
+        jtframe_cache_data_ram #(
+            .DW    ( DW     ),
+            .ENDIAN( ENDIAN ),
+            .AW0   ( AW0    ),
+            .ADDRW ( LOWW   )
+        ) u_ram (
+            .clk         ( clk                                        ),
+            .req_addr    ( req_addr[LOWW-1:0]                         ),
+            .req_we      ( req_wr_bank == BANKW'(k) ? req_we : 16'd0  ),
+            .req_wdata   ( req_wdata                                  ),
+            .req_q       ( bank_req_q[k]                              ),
+            .stream_addr ( stream_addr[LOWW-1:0]                      ),
+            .stream_we   ( stream_bank == BANKW'(k) ? stream_we : 16'd0 ),
+            .stream_wdata( stream_wdata                               ),
+            .stream_q    ( bank_stream_q[k]                           )
+        );
+    end
 end
 endgenerate
 

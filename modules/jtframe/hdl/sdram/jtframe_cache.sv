@@ -57,6 +57,19 @@ localparam integer WORDS     = BLKSIZE >> 1;
 localparam integer WW        = WORDS < 2 ? 1 : $clog2(WORDS);
 localparam integer BLKBYTEW  = BLKSIZE < 2 ? 1 : $clog2(BLKSIZE);
 localparam integer RAM_BYTEW = BW + BLKBYTEW;
+// 4-way caches split the data RAM in one bank per way (see
+// jtframe_cache_data) when each bank still fills whole 1024-deep byte-wide
+// block RAMs, so banking costs no extra block RAM. Smaller caches keep a
+// single data RAM.
+localparam integer DATA_LANES = DW >= 32 ? DW/8 : 2; // byte RAMs in parallel
+localparam integer DATA_BANK_DEPTH = (BLOCKS*BLKSIZE) / DATA_LANES / 4;
+`ifdef JTFRAME_CACHE_BANK_ALL
+localparam integer DATA_BANK_OK = 1;
+`else
+localparam integer DATA_BANK_OK = DATA_BANK_DEPTH >= 1024;
+`endif
+localparam integer DATA_BANKW = WAY_BITS == 2 && DATA_BANK_OK ? 2 : 0;
+localparam integer DATA_BKW   = DATA_BANKW < 1 ? 1 : DATA_BANKW;
 
 wire [4:0]               st;
 wire                     fill_tail_seen;
@@ -67,6 +80,22 @@ wire [127:0]             req_q, stream_q, wb_q;
 wire [RAM_BYTEW-1:0]     req_ram_addr_l, stream_ram_addr_l;
 wire                     miss_busy, fill_done;
 wire [RAM_BYTEW-1:0]     req_addr_mux, stream_addr_mux;
+wire [DATA_BKW-1:0]      req_wr_bank;
+// req port writes only happen in S_WR_COMMIT, where the data RAM address is
+// the registered req_ram_addr_l
+generate
+    if( DATA_BANKW > 0 ) begin : g_wr_bank
+        assign req_wr_bank = req_ram_addr_l[RAM_BYTEW-1 -: DATA_BANKW];
+    end else begin : g_no_wr_bank
+        assign req_wr_bank = 1'b0;
+    end
+endgenerate
+`ifdef SIMULATION
+always @(posedge clk) if( DATA_BANKW > 0 && |req_we && req_addr_mux[RAM_BYTEW-1 -: DATA_BKW] != req_wr_bank ) begin
+    $display("ERROR: jtframe_cache req write bank mismatch (%m)");
+    $finish;
+end
+`endif
 wire [15:0]              req_we, stream_we;
 wire [127:0]             req_wdata, stream_wdata;
 wire [SETW-1:0]          tag_rd_set, lookup_set, clr_set;
@@ -86,10 +115,12 @@ jtframe_cache_data #(
     .DW     ( DW         ),
     .ENDIAN ( ENDIAN     ),
     .AW0    ( AW0        ),
-    .ADDRW  ( RAM_BYTEW  )
+    .ADDRW  ( RAM_BYTEW  ),
+    .BANKW  ( DATA_BANKW )
 ) u_data_ram (
     .clk         ( clk             ),
     .req_addr    ( req_addr_mux    ),
+    .req_wr_bank ( req_wr_bank     ),
     .req_we      ( req_we          ),
     .req_wdata   ( req_wdata       ),
     .req_q       ( req_q           ),
