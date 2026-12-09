@@ -192,14 +192,16 @@ assign st_dout       = st_ppu;
 assign cpuba0_flush  = sprdma_flush_req;
 assign sprdma_go_dma = sprdma_flush_pending & cpuba0_flush_done;
 assign sprdma_busy   = sprdma_flush_pending | sprdma_dma_busy;
-// The video pixel enables are std_cen/std2_cen delayed by two clocks. The
-// first delay stage (pxl_pre) tells the line buffer one clock in advance that
-// pxl_cen comes. Both stages are registers so that the line buffer does not
-// see the raw std_cen routed from the clock enable generator.
-reg pxl_pre=0, pxl2_pre=0, pxl_cen_r=0, pxl2_cen_r=0;
+// The video pixel enables are std_cen/std2_cen delayed by three clocks.
+// pxl_pre2 is high two clocks before pxl_cen; the line buffer registers it
+// locally to know one clock in advance that pxl_cen comes. Every stage is a
+// register, so no logic sees the raw std_cen routed from the clock enable
+// generator.
+reg pxl_pre2=0, pxl2_pre2=0, pxl_pre1=0, pxl2_pre1=0, pxl_cen_r=0, pxl2_cen_r=0;
 always @(posedge clk) begin
-    { pxl_pre,   pxl2_pre   } <= { std_cen, std2_cen };
-    { pxl_cen_r, pxl2_cen_r } <= { pxl_pre, pxl2_pre };
+    { pxl_pre2,  pxl2_pre2  } <= { std_cen,  std2_cen  };
+    { pxl_pre1,  pxl2_pre1  } <= { pxl_pre2, pxl2_pre2 };
+    { pxl_cen_r, pxl2_cen_r } <= { pxl_pre1, pxl2_pre1 };
 end
 assign pxl_cen       = pxl_cen_r;
 assign pxl2_cen      = pxl2_cen_r;
@@ -559,7 +561,7 @@ jtcps3_scene u_scene(
     .rst         ( rst            ),
     .clk         ( clk            ),
     .pxl_cen     ( pxl_cen        ),
-    .pxl_pre     ( pxl_pre        ),
+    .pxl_pre2    ( pxl_pre2       ),
 
     .ln_hs       ( ln_hs          ),
     .ln_vs       ( ln_vs          ),

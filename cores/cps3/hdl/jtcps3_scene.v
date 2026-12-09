@@ -6,7 +6,7 @@ module jtcps3_scene(
     input               rst,
     input               clk,
     input               pxl_cen,
-    input               pxl_pre,
+    input               pxl_pre2,
 
     input               ln_hs,
     input               ln_vs,
@@ -205,7 +205,7 @@ jtcps3_linebuf u_linebuf(
     .rst         ( rst            ),
     .clk         ( clk            ),
     .pxl_cen     ( pxl_cen        ),
-    .pxl_pre     ( pxl_pre        ),
+    .pxl_pre2    ( pxl_pre2       ),
 
     .ln_hs       ( ln_hs          ),
     .ln_vs       ( ln_vs          ),

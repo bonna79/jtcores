@@ -6,7 +6,7 @@ module jtcps3_linebuf(
     input               rst,
     input               clk,
     input               pxl_cen,
-    input               pxl_pre,  // high one clock before pxl_cen
+    input               pxl_pre2, // high two clocks before pxl_cen
 
     input               ln_hs,
     input               ln_vs,
@@ -35,6 +35,7 @@ module jtcps3_linebuf(
 );
 
 wire        wr_en, rd_en;
+reg         pxl_pre=0;    // high one clock before pxl_cen, local register
 wire [ 9:0] wr_addr;
 wire [16:0] wr_data;
 reg         line, ln_trig, clr_we, clring, pal_rding, wait_ln, pal_start;
@@ -48,6 +49,8 @@ assign wr_data  = obj_busy ? obj_pxl  : scr_pxl;
 // no read may be issued in the clock before pxl_cen. pxl_cen comes from a
 // fractional divider (14 or 15 clocks per pixel), so that clock cannot be
 // found by counting from the last pxl_cen: pxl_pre marks it instead.
+always @(posedge clk) pxl_pre <= pxl_pre2;
+
 assign rd_en    = pal_rding & ~pxl_pre;
 
 assign ln_data = { 1'b0, scene_rgb };
