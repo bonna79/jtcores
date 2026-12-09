@@ -3,7 +3,16 @@
  * Date: 13-1-2020 */
 
 
-module jtcps1_timing(
+module jtcps1_timing #(parameter
+    // Optional extra pixel clocks inserted once per frame, holding hdump at
+    // EXTRA_H on line EXTRA_V. Used by CPS3 to trim the frame rate while
+    // keeping an integer pixel clock. 0 (default) leaves the timing as is.
+    // EXTRA_H should sit after HS ends and before HB ends, so that the
+    // position of HS and of the active area within each line does not move.
+    [7:0] EXTRA_CLKS = 8'd0,
+    [8:0] EXTRA_V    = 9'd240,
+    [8:0] EXTRA_H    = 9'd32
+)(
     input              clk,
     input              cen8,
 
@@ -24,6 +33,9 @@ module jtcps1_timing(
 );
 
 reg [1:0] shVB;
+reg [7:0] extra_cnt = 8'd0;
+wire      extra_hold = EXTRA_CLKS != 8'd0 && vdump == EXTRA_V &&
+                       hdump == EXTRA_H && extra_cnt != EXTRA_CLKS;
 
 `ifdef SIMULATION
 initial begin
@@ -50,7 +62,10 @@ localparam [8:0] HS_START = 9'd487; // larger values pull it left
 localparam [8:0] HS_LEN   = 9'd38;
 localparam [8:0] HS_END   = HS_START<(9'd511-HS_LEN) ? (HS_START+HS_LEN) : ( HS_LEN-(9'd511-HS_START)-9'd1  );
 
-always @(posedge clk) if(cen8) begin
+always @(posedge clk) if(cen8 && extra_hold) begin
+    extra_cnt <= extra_cnt + 8'd1;
+end else if(cen8) begin
+    if( hdump != EXTRA_H ) extra_cnt <= 8'd0;
     hdump     <= hdump+9'd1;
     shVB[0] <= vdump<(9'd14) || vdump>9'd237; // 224 visible lines
     HB      <= hdump>=(9'd384+9'd64) || hdump<9'd64;

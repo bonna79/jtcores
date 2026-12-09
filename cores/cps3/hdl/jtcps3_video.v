@@ -503,7 +503,16 @@ end
 
 wire [9:0] eff_vb_end   = mmr_ok  ? v_blank_end   : V_BLANK_END_DFLT,
            eff_vcnt_end = mmr_ok  ? v_screen_end  : V_SCREEN_END_DFLT;
-jtcps1_timing u_timing(
+// 512 x 262 pixels at 8 MHz give 59.637 Hz. 86 extra pixel clocks on one
+// vertical blank line make 134230 clocks per frame: 59.59920 Hz, within
+// 3 ppm of MAME/PCB (42.954545 MHz / 6 / 455 / 264 = 59.59949 Hz).
+// The pause sits at hdump 32: after HS (487-13) and inside H blank (<64),
+// on line 240, inside V blank (>237) and before VS (251-255).
+jtcps1_timing #(
+    .EXTRA_CLKS ( 8'd86  ),
+    .EXTRA_V    ( 9'd240 ),
+    .EXTRA_H    ( 9'd32  )
+) u_timing(
     .clk            ( clk               ),
     .cen8           ( pxl_cen           ),
 
