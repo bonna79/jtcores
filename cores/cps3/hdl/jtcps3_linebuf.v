@@ -46,9 +46,8 @@ assign wr_en    = obj_wr_en | scr_wr_en;
 assign wr_addr  = obj_busy ? obj_addr : scr_addr;
 assign wr_data  = obj_busy ? obj_pxl  : scr_pxl;
 // colmix takes the palette port for the SS layer while pxl_cen is high, so
-// no read may be issued in the clock before pxl_cen. pxl_cen comes from a
-// fractional divider (14 or 15 clocks per pixel), so that clock cannot be
-// found by counting from the last pxl_cen: pxl_pre marks it instead.
+// no read may be issued in the clock before pxl_cen. pxl_pre marks that
+// clock explicitly, so this does not depend on how many clocks a pixel lasts.
 always @(posedge clk) pxl_pre <= pxl_pre2;
 
 assign rd_en    = pal_rding & ~pxl_pre;

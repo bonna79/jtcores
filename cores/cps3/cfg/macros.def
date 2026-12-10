@@ -26,11 +26,12 @@ JTFRAME_BUTTONS=6
 
 JTFRAME_COLORW=5
 JTFRAME_HEADER=32
-# 7 MHz PLL base gives 28/56/112 MHz clocks; pixels are enabled from 56 MHz
-JTFRAME_PLL=jtframe_pll7000
+# 6.99555 MHz PLL base gives 27.98/55.96/111.93 MHz clocks. 111.93 MHz / 14
+# is the pixel clock that gives the MAME frame rate on a 512x262 raster.
+JTFRAME_PLL=jtframe_pll6995
 JTFRAME_CLK48
 JTFRAME_SDRAM96
-# mem.yaml generates std_cen at ~7.995 MHz (112 MHz * n/m) for a 59.5995 Hz frame.
+# mem.yaml generates std_cen = clk/14 = 7.99491 MHz for a 59.5995 Hz frame.
 JTFRAME_HSIZE_DIV=14
 
 # MiSTer scaler: nearest-neighbour instead of bilinear when downscaling.

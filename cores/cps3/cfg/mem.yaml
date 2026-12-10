@@ -7,13 +7,13 @@ params:
   - { name: SPRRAM,       value: 23'h4_40000 }
 clocks:
   clk:
-    # 112 MHz * 449/3145 = 15.98982 MHz = 2 x 512 x 262 x 59.59948 Hz:
-    # matches the MAME/PCB frame rate (42.954545 MHz / 6 / 455 / 264,
-    # -0.2 ppm) while keeping the CPS1-style 512x262 raster. 16 MHz gave
-    # 59.637 Hz (+0.064%). An explicit small fraction keeps the clock
-    # enable counter at 13 bits instead of 17 for a 'freq' entry.
-    - mul: 449
-      div: 3145
+    # jtframe_pll6995 runs clk at 111.928797 MHz = 14 x 512 x 262 x
+    # 59.59949 Hz, the MAME/PCB frame rate (42.954545 MHz / 6 / 455 / 264).
+    # std2_cen = clk/7 and std_cen = clk/14 are regular, so the pixel clock
+    # has no jitter (the scan doubler needs that) and the CPS1-style 512x262
+    # raster is kept. With 112 MHz, 16 MHz gave 59.637 Hz (+0.064%).
+    - mul: 1
+      div: 7
       outputs: [ std2_cen, std_cen ]
   clk48:
     - freq: 25 MHz
@@ -64,15 +64,18 @@ sdram:
       blocks: { count: 64, size: 64 }
       at:     { bank: 0, length: 8MB, chip: 1 }
     # 5. Video uses tiles
-    # 256 blocks (32kB) on every target: with 512 blocks the tag compare to
-    # data RAM address path of this lane was the worst setup path at 112 MHz
-    # on MiSTer (-0.28 to -0.80 ns over 7 seeds), because the 64 M10K data
-    # blocks spread far from the tag logic. SiDi128 already used 256.
+    # 512 blocks (64kB). jtframe_cache splits this data RAM in one bank per
+    # way, which keeps the tag compare out of the RAM address path (it was the
+    # worst setup path at 112 MHz). Fewer blocks make the tile renderers wait
+    # for SDRAM more often.
     - name: tiles
       data_width: 128
       blocks:
         size: 128
-        count: 256
+        select:
+          - count: 512
+          - when: [ SIDI128 ]
+            count: 256
       at:     { chip: 1, bank: 3, length: 8MB }
       simfile: { name: tilechar.bin }
     # 6. Scene DMA reads

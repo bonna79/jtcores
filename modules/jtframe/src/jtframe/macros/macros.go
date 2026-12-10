@@ -453,6 +453,10 @@ func make_clocks(target string) (mclk int) {
 			default:
 				freq = 6289772
 			}
+		case "JTFRAME_PLL6995":
+			// 111.928797 MHz system clock (fractional PLL): 14 clocks per
+			// pixel give the CPS3 frame rate on a 512x262 raster
+			freq = 6995550
 		case "JTFRAME_PLL5369":
 			freq = 5369318 // drives 42.954544 MHz, doubled to 85.909088 with SDRAM96
 		case "JTFRAME_PLL6671":
