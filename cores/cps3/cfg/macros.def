@@ -40,7 +40,7 @@ JTFRAME_HSIZE_DIV=14
 # were the worst setup paths (-0.26 to -0.44 ns) once the core paths were fixed.
 MISTER_DOWNSCALE_NN
 
-JTFRAME_EASY_STA
+# JTFRAME_EASY_STA disabled on this branch: only seeds with positive slack pass
 [mist|sidi|pocket|sidi128]
 # Not enough BRAM
 # sidi128: unstable due to timing errors inside SH-2 CPU see cps3/issues/67
