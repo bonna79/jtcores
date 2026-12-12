@@ -150,13 +150,39 @@ jtcps3_keyload u_keyload(
     .cps3_region_redearth  ( cps3_region_redearth  )
 );
 
+// The BIOS logo is held for 3 s after each reset (SH-2 clock gated).
+// Simulations skip it unless CPS3_LOGO_HOLD_SIM is defined.
+wire logo_hold48;
+`ifdef SIMULATION
+`ifdef CPS3_LOGO_HOLD_SIM
+localparam LOGO_HOLD_EN = 1'b1;
+`else
+localparam LOGO_HOLD_EN = 1'b0;
+`endif
+`else
+localparam LOGO_HOLD_EN = 1'b1;
+`endif
+
+jtcps3_logo_hold u_logo_hold(
+    .rst            ( rst               ),
+    .clk            ( clk               ),
+    .lhbl           ( LHBL              ),
+    .lvbl           ( LVBL              ),
+    .red            ( red               ),
+    .green          ( green             ),
+    .blue           ( blue              ),
+    .enable         ( LOGO_HOLD_EN      ),
+    .clk48          ( clk48             ),
+    .hold48         ( logo_hold48       )
+);
+
 /* verilator tracing_on */
 jtcps3_main u_main(
     .clk            ( clk               ),
     .clk48          ( clk48             ),
     .rst            ( rst               ),
     .rst48          ( rst48             ),
-    .cen_r          ( cen_r             ),
+    .cen_r          ( cen_r & ~logo_hold48 ),
     .cps3_key1            ( cps3_key1             ),
     .cps3_key2            ( cps3_key2             ),
     .cps3_crypt_mode      ( cps3_crypt_mode       ),
