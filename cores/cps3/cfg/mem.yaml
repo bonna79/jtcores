@@ -26,7 +26,10 @@ audio:
   gain: 1.999 # compensate for automatic /2 divider added
   rc: { r: 8.54k, c: 1n } # PCM max sample rate = 37.29 kHz
   channels:
-    - { name: snd, stereo: true, rsum: 1k, data_width: 16 }
+    # 127-tap FIR: flat to 16 kHz, >54 dB down from 21 kHz. It removes the
+    # images of the 37.287 kHz sample-and-hold PCM output, which the single
+    # global pole above barely attenuates.
+    - { name: snd, stereo: true, rsum: 1k, data_width: 16, fir: fir_cps3_16k.csv }
 sdram:
   # chip 0 bank 0: bios, code and various RAMs
   # chip 0 bank 1: simm 3

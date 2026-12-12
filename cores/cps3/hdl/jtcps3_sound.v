@@ -85,6 +85,19 @@ wire [ 3:0] cfg_we;
 wire        fsm_step   = cen_alt;
 wire        sync_pulse = cen && (sync_cnt == SYNC_LAST);
 wire        sync_ready = sync_pending!=0 || sync_pulse;
+// Output FIFO: mixed samples are queued when voice 0 closes a round and
+// popped on sync_pulse, so the DAC side changes at a regular 37.287 kHz even
+// if a round is delayed by slow sample ROM fetches. Popping starts once two
+// samples are queued, so a round can be up to one sample period late.
+reg  [31:0] ofifo[0:3];
+reg  [ 1:0] ofifo_wr, ofifo_rd;
+reg  [ 2:0] ofifo_lvl;
+reg         ofifo_run;
+wire        ofifo_push = fsm_step && st==ST_ACC && voice==4'd0 && sync_ready;
+wire        ofifo_full = ofifo_lvl[2];
+// a push into a full FIFO drops the oldest sample (only under overload)
+wire        ofifo_pop  = (sync_pulse && ofifo_run && ofifo_lvl!=0) ||
+                         (ofifo_push && ofifo_full);
 
 function [10:2] voice_reg_addr;
     input [3:0] ch;
@@ -239,8 +252,6 @@ always @(posedge clk) begin
         sample       <= 8'sd0;
         acc_l        <= 28'sd0;
         acc_r        <= 28'sd0;
-        snd_left     <= 16'sd0;
-        snd_right    <= 16'sd0;
         key_bitmap   <= 16'd0;
         key_rst      <= 16'd0;
         key_wr_l     <= 1'b0;
@@ -342,8 +353,6 @@ always @(posedge clk) begin
             ST_ACC: begin
                 if( voice != 4'd0 || sync_ready ) begin
                     if( voice == 4'd0 ) begin
-                        snd_left  <= sat16(acc_l);
-                        snd_right <= sat16(acc_r);
                         acc_l     <= { {4{mux_l[23]}}, mux_l };
                         acc_r     <= { {4{mux_r[23]}}, mux_r };
                         sync_pending <= next_down;
@@ -361,6 +370,35 @@ always @(posedge clk) begin
                 st    <= ST_REG1;
             end
         endcase
+    end
+end
+
+always @(posedge clk) begin
+    if( ofifo_push ) ofifo[ofifo_wr] <= { sat16(acc_l), sat16(acc_r) };
+end
+
+always @(posedge clk) begin
+    if( rst ) begin
+        ofifo_wr  <= 2'd0;
+        ofifo_rd  <= 2'd0;
+        ofifo_lvl <= 3'd0;
+        ofifo_run <= 1'b0;
+        snd_left  <= 16'sd0;
+        snd_right <= 16'sd0;
+    end else begin
+        if( ofifo_push ) ofifo_wr <= ofifo_wr + 2'd1;
+        if( ofifo_pop  ) begin
+            ofifo_rd  <= ofifo_rd + 2'd1;
+            snd_left  <= ofifo[ofifo_rd][31:16];
+            snd_right <= ofifo[ofifo_rd][15: 0];
+        end
+        case( { ofifo_push, ofifo_pop } )
+            2'b10: ofifo_lvl <= ofifo_lvl + 3'd1;
+            2'b01: ofifo_lvl <= ofifo_lvl - 3'd1;
+            default:;
+        endcase
+        if( ofifo_lvl >= 3'd2 ) ofifo_run <= 1'b1;
+        if( ofifo_lvl == 3'd0 && !ofifo_push ) ofifo_run <= 1'b0; // underrun: refill
     end
 end
 
