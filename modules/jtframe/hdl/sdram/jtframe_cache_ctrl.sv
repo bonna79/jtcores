@@ -11,6 +11,8 @@ module jtframe_cache_ctrl #(parameter
     EW      =   24,
     AW0     = DW==128 ? 4 : DW==64 ? 3 : DW==32 ? 2 : DW==16 ? 1 : 0,
     MW      = DW >> 3,
+    // 1 when the data RAM writes stream data one clock late (banked RAM)
+    STREAM_WREG = 0,
     // localparams. Do Not Modify
     WAYS      = BLOCKS < 4 ? BLOCKS : 4,
     SETS      = BLOCKS / WAYS,
@@ -151,6 +153,7 @@ reg [BW-1:0]     flush_rd_blk_l;
 reg [OFFW-1:0]   flush_rd_off_l;
 
 reg              req_load_addr, stream_load_addr;
+reg              postfill_hold;
 reg [RAM_BYTEW-1:0] req_addr_n, stream_addr_n;
 `ifdef SIMULATION
 real             ext_total_read_kb;
@@ -467,10 +470,17 @@ always @* begin
                 tag_advance_en    = 1'b1;
                 tag_advance_way_n = victim_way_now;
             end
-            if( hit_now ) begin
-                req_load_addr = 1'b1;
-                req_addr_n    = req_baddr(hit_blk_now, req_off_l);
-            end
+            // The address is loaded on hits and misses alike, so the load
+            // enable does not depend on the tag compare. Below the way bits
+            // both cases give the looked-up set and offset; on a miss the way
+            // bits are kept, and S_POSTFILL_WAIT reloads the whole address
+            // before it is used again.
+            req_load_addr = 1'b1;
+            req_addr_n    = req_baddr(hit_blk_now, req_off_l);
+            if( WAY_BITS > 0 && !hit_now )
+                req_addr_n[RAM_BYTEW-1 -: WAYW] = req_ram_addr_l[RAM_BYTEW-1 -: WAYW];
+            if( WAY_BITS > 0 && WAY_BITS < RAM_BYTEW )
+                req_addr_n[RAM_BYTEW-WAYW-1:0] = lookup_baddr[RAM_BYTEW-WAYW-1:0];
         end
         S_WB_LOAD: begin
             stream_load_addr = 1'b1;
@@ -579,6 +589,7 @@ end
 always @(posedge clk) begin
     if( rst ) begin
         st                <= S_INIT_CLEAR;
+        postfill_hold     <= 1'b0;
         fill_tail_seen    <= 1'b0;
         fill_after_wb     <= 1'b0;
         fill_wb_prime_wait<= 1'b0;
@@ -809,8 +820,15 @@ always @(posedge clk) begin
                 end
             end
             S_POSTFILL_WAIT: begin
-                if( req_wr_l ) st <= S_WR_COMMIT;
-                else           st <= S_RD_RESP;
+                // With STREAM_WREG the last fill word reaches the data RAM in
+                // this clock, so the read is done one clock later
+                if( STREAM_WREG!=0 && !postfill_hold ) begin
+                    postfill_hold <= 1'b1;
+                end else begin
+                    postfill_hold <= 1'b0;
+                    if( req_wr_l ) st <= S_WR_COMMIT;
+                    else           st <= S_RD_RESP;
+                end
             end
             default: begin
                 st <= S_IDLE;
