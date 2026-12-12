@@ -178,7 +178,8 @@ jtframe_cache_ctrl #(
     .ENDIAN ( ENDIAN  ),
     .EW     ( EW      ),
     .AW0    ( AW0     ),
-    .MW     ( MW      )
+    .MW     ( MW      ),
+    .STREAM_WREG( DATA_BANKW > 0 ? 1 : 0 )
 ) u_ctrl (
     .rst             ( rst               ),
     .clk             ( clk               ),

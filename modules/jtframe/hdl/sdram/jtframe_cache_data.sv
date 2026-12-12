@@ -190,13 +190,26 @@ end else begin : g_banked
     localparam integer BANKS = 1 << BANKW;
     reg  [BANKW-1:0] req_bank_l, stream_bank_l;
     wire [BANKW-1:0] stream_bank = stream_addr[ADDRW-1 -: BANKW];
+    // Stream writes (cache fills from the SDRAM) reach the RAM one clock
+    // later through these registers, which breaks the long route from the
+    // SDRAM data register at the FPGA pins to the RAM blocks. The controller
+    // does not read on the stream port in the clock after a stream write.
+    reg  [ADDRW-1:0] stream_waddr_r;
+    reg  [15:0]      stream_we_r;
+    reg  [127:0]     stream_wdata_r;
+    wire [BANKW-1:0] stream_wbank_r = stream_waddr_r[ADDRW-1 -: BANKW];
+    wire [ADDRW-1:0] stream_addr_eff = |stream_we_r ? stream_waddr_r : stream_addr;
     wire [127:0]     bank_req_q    [0:BANKS-1];
     wire [127:0]     bank_stream_q [0:BANKS-1];
 
     always @(posedge clk) begin
-        req_bank_l    <= req_addr[ADDRW-1 -: BANKW];
-        stream_bank_l <= stream_bank;
+        req_bank_l     <= req_addr[ADDRW-1 -: BANKW];
+        stream_bank_l  <= stream_bank;
+        stream_waddr_r <= stream_addr;
+        stream_we_r    <= stream_we;
+        stream_wdata_r <= stream_wdata;
     end
+
 
     assign req_q    = bank_req_q[req_bank_l];
     assign stream_q = bank_stream_q[stream_bank_l];
@@ -214,9 +227,9 @@ end else begin : g_banked
             .req_we      ( req_wr_bank == BANKW'(k) ? req_we : 16'd0  ),
             .req_wdata   ( req_wdata                                  ),
             .req_q       ( bank_req_q[k]                              ),
-            .stream_addr ( stream_addr[LOWW-1:0]                      ),
-            .stream_we   ( stream_bank == BANKW'(k) ? stream_we : 16'd0 ),
-            .stream_wdata( stream_wdata                               ),
+            .stream_addr ( stream_addr_eff[LOWW-1:0]                  ),
+            .stream_we   ( stream_wbank_r == BANKW'(k) ? stream_we_r : 16'd0 ),
+            .stream_wdata( stream_wdata_r                             ),
             .stream_q    ( bank_stream_q[k]                           )
         );
     end
