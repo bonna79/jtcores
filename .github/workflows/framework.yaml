@@ -13,7 +13,7 @@ on:
 jobs:
   # Run jobs in the private mirror only for PRs; keep public triggers unchanged.
   framework:
-    if: ${{ github.repository != 'jotego/jtcores-private' || github.event_name == 'pull_request' }}
+    if: ${{ github.repository_owner == 'jotego' && (github.repository != 'jotego/jtcores-private' || github.event_name == 'pull_request') }} # forks lack jotego's private submodules and beta keys
     runs-on: ubuntu-latest
     steps:
     - name: Set up Go
