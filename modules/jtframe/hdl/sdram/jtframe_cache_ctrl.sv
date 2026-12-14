@@ -11,6 +11,8 @@ module jtframe_cache_ctrl #(parameter
     EW      =   24,
     AW0     = DW==128 ? 4 : DW==64 ? 3 : DW==32 ? 2 : DW==16 ? 1 : 0,
     MW      = DW >> 3,
+    // 1 when the data RAM writes stream data one clock late (banked RAM)
+    STREAM_WREG = 0,
     // localparams. Do Not Modify
     WAYS      = BLOCKS < 4 ? BLOCKS : 4,
     SETS      = BLOCKS / WAYS,
@@ -151,6 +153,7 @@ reg [BW-1:0]     flush_rd_blk_l;
 reg [OFFW-1:0]   flush_rd_off_l;
 
 reg              req_load_addr, stream_load_addr;
+reg              postfill_hold;
 reg [RAM_BYTEW-1:0] req_addr_n, stream_addr_n;
 `ifdef SIMULATION
 real             ext_total_read_kb;
@@ -191,7 +194,23 @@ wire [127:0]    flush_rd_resp_word = pack_data(req_q, flush_rd_off_l);
 assign miss_busy = st != S_IDLE;
 assign fill_done = fill_tail_seen;
 assign fill_word = stream_word;
-assign req_addr  = req_load_addr ? req_addr_n : req_ram_addr_l;
+wire [RAM_BYTEW-1:0] req_addr_sel = req_load_addr ? req_addr_n : req_ram_addr_l;
+// During S_LOOKUP the data RAM is read at the looked-up set and offset whether
+// the access hits or not: only the way bits (the top ones) depend on the tag
+// compare. On a miss the read data is discarded, as S_RD_RESP is only reached
+// after a hit in S_LOOKUP or after S_POSTFILL_WAIT reloads the address. With a
+// way-banked data RAM this keeps the tag compare out of the RAM address path.
+wire [RAM_BYTEW-1:0] lookup_baddr = req_baddr(BW'(lookup_set), req_off_l);
+wire                 lookup_rd    = st == S_LOOKUP && !flush_rd_resp;
+generate
+    if( WAY_BITS > 0 && WAY_BITS < RAM_BYTEW ) begin : g_lookup_addr
+        assign req_addr = lookup_rd ?
+            { req_addr_sel[RAM_BYTEW-1 -: WAY_BITS], lookup_baddr[RAM_BYTEW-WAY_BITS-1:0] } :
+            req_addr_sel;
+    end else begin : g_plain_addr
+        assign req_addr = req_addr_sel;
+    end
+endgenerate
 assign stream_addr = |stream_we ? stream_wr_addr :
                      stream_load_addr ? stream_addr_n : stream_ram_addr_l;
 assign tag_rd_set = st == S_IDLE && req_valid ? front_req_set :
@@ -451,10 +470,17 @@ always @* begin
                 tag_advance_en    = 1'b1;
                 tag_advance_way_n = victim_way_now;
             end
-            if( hit_now ) begin
-                req_load_addr = 1'b1;
-                req_addr_n    = req_baddr(hit_blk_now, req_off_l);
-            end
+            // The address is loaded on hits and misses alike, so the load
+            // enable does not depend on the tag compare. Below the way bits
+            // both cases give the looked-up set and offset; on a miss the way
+            // bits are kept, and S_POSTFILL_WAIT reloads the whole address
+            // before it is used again.
+            req_load_addr = 1'b1;
+            req_addr_n    = req_baddr(hit_blk_now, req_off_l);
+            if( WAY_BITS > 0 && !hit_now )
+                req_addr_n[RAM_BYTEW-1 -: WAYW] = req_ram_addr_l[RAM_BYTEW-1 -: WAYW];
+            if( WAY_BITS > 0 && WAY_BITS < RAM_BYTEW )
+                req_addr_n[RAM_BYTEW-WAYW-1:0] = lookup_baddr[RAM_BYTEW-WAYW-1:0];
         end
         S_WB_LOAD: begin
             stream_load_addr = 1'b1;
@@ -563,6 +589,7 @@ end
 always @(posedge clk) begin
     if( rst ) begin
         st                <= S_INIT_CLEAR;
+        postfill_hold     <= 1'b0;
         fill_tail_seen    <= 1'b0;
         fill_after_wb     <= 1'b0;
         fill_wb_prime_wait<= 1'b0;
@@ -793,8 +820,15 @@ always @(posedge clk) begin
                 end
             end
             S_POSTFILL_WAIT: begin
-                if( req_wr_l ) st <= S_WR_COMMIT;
-                else           st <= S_RD_RESP;
+                // With STREAM_WREG the last fill word reaches the data RAM in
+                // this clock, so the read is done one clock later
+                if( STREAM_WREG!=0 && !postfill_hold ) begin
+                    postfill_hold <= 1'b1;
+                end else begin
+                    postfill_hold <= 1'b0;
+                    if( req_wr_l ) st <= S_WR_COMMIT;
+                    else           st <= S_RD_RESP;
+                end
             end
             default: begin
                 st <= S_IDLE;

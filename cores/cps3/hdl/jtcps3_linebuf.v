@@ -6,6 +6,7 @@ module jtcps3_linebuf(
     input               rst,
     input               clk,
     input               pxl_cen,
+    input               pxl_pre2, // high two clocks before pxl_cen
 
     input               ln_hs,
     input               ln_vs,
@@ -33,18 +34,22 @@ module jtcps3_linebuf(
     output reg          ln_done
 );
 
-wire        wr_en, rd_en, pxl_pre;
+wire        wr_en, rd_en;
+reg         pxl_pre=0;    // high one clock before pxl_cen, local register
 wire [ 9:0] wr_addr;
 wire [16:0] wr_data;
 reg         line, ln_trig, clr_we, clring, pal_rding, wait_ln, pal_start;
 reg  [ 2:0] rd_vld;
-reg  [ 3:0] pxl_cnt;
 reg  [ 9:0] rd_addr=0, rd_addr0, rd_addr1, rd_addr2;
 
 assign wr_en    = obj_wr_en | scr_wr_en;
 assign wr_addr  = obj_busy ? obj_addr : scr_addr;
 assign wr_data  = obj_busy ? obj_pxl  : scr_pxl;
-assign pxl_pre  = pxl_cnt == 4'd12;
+// colmix takes the palette port for the SS layer while pxl_cen is high, so
+// no read may be issued in the clock before pxl_cen. pxl_pre marks that
+// clock explicitly, so this does not depend on how many clocks a pixel lasts.
+always @(posedge clk) pxl_pre <= pxl_pre2;
+
 assign rd_en    = pal_rding & ~pxl_pre;
 
 assign ln_data = { 1'b0, scene_rgb };
@@ -61,9 +66,7 @@ always @(posedge clk) begin
         wait_ln   <= 0;
         pal_start <= 0;
         rd_vld    <= 0;
-        pxl_cnt   <= 0;
     end else begin
-        pxl_cnt  <= pxl_cen ? 4'd0 : pxl_cnt + 4'd1;
         ln_trig  <= 0;
         ln_done  <= ln_trig;
         ln_we    <= rd_vld[2];

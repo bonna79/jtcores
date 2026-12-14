@@ -140,8 +140,9 @@ generate
             .rst    ( rst           ),
             .clk    ( clk           ),
             .sample ( cen           ),
-            .l_in   ( dc[0+:WO]     ),
-            .r_in   (dc[(WOS-1)-:WO]),
+            // left is the top half of dc/p2, right (or mono) the bottom one
+            .l_in   (dc[(WOS-1)-:WO]),
+            .r_in   ( dc[0+:WO]     ),
             .l_out  ( fir_l         ),
             .r_out  ( fir_r         )
         );

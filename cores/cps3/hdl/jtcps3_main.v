@@ -130,7 +130,7 @@ wire         flash2_mem_rd;
 wire         flash1_mem_we;
 wire         flash2_mem_we;
 wire [31:0]  flash1_mem_din;
-wire [31:0]  gfxflash_dout, gfxflash_dout_eff, gfxflash_din, gfxflash_data16;
+wire [31:0]  gfxflash_dout, gfxflash_dout_eff, gfxflash_din;
 wire [25:2]  gfxflash_addr_nx;
 wire [25:0]  gfxflash_user5_addr;
 wire [20:0]  gfxflash_chip_addr;
@@ -152,13 +152,8 @@ reg          flash_rd_l, flash_wr_l;
 reg  [20:0]  flash_addr_l;
 reg  [31:0]  flash_din_l;
 reg  [ 3:0]  flash_dsn_l;
-wire [31:0]  charram_data16;
-wire [31:0]  cab_data16;
 wire [31:0]  eeprom_data;
 wire [31:0]  scsi_data;
-wire [31:0]  ssram_data;
-wire [15:0]  ssram_dout;
-wire [ 7:0]  ssram_byte_data;
 wire [ 1:0]  ssram_byte_we;
 wire         bram_rd_req, bram_rd_ok;
 reg  [ 1:0]  bram_rd_wait;
@@ -302,7 +297,6 @@ assign charram_we     = charram_cs & ~wr_n;
 assign charram_addr   = A[19:2];
 assign charram_din    = A[1] ? {16'd0, cpu_dout[15:0]} : {cpu_dout[15:0], 16'd0};
 assign charram_dsn    = charram_we ? (A[1] ? {2'b11, we_n[1:0]} : {we_n[1:0], 2'b11}) : 4'hf;
-assign charram_data16 = A[1] ? {16'd0, charram_data[15:0]} : {16'd0, charram_data[31:16]};
 assign cpu_rd_bus     = wr_n & ~rd_n;
 assign cpu_wr_bus     = ~wr_n;
 assign eeprom_cpu_addr = A[11:0];
@@ -318,7 +312,6 @@ assign gfxflash_dsn        = cpu_wr_bus ? (A[1] ? {2'b11, we_n[1:0]} : {we_n[1:0
 assign gfxflash_ok_eff     = gfxflash_bank_valid ? gfxflash_flash_ok :
                              (gfxflash_cs & (cpu_rd_bus | cpu_wr_bus));
 assign gfxflash_dout_eff   = gfxflash_bank_valid ? gfxflash_dout : 32'hffff_ffff;
-assign gfxflash_data16     = A[1] ? {16'd0, gfxflash_dout_eff[15:0]} : {16'd0, gfxflash_dout_eff[31:16]};
 
 always @(posedge clk) begin
     if (rst) begin
@@ -472,10 +465,6 @@ assign cab_lo = {
 };
 assign cab_hi = { 10'h3ff, joystick2[8:7], joystick1[7], joystick1[8], joystick1[9], 17'h1ffff };
 
-assign ssram_dout      = ssscr_cs ? ssscr_dout :
-                         sschar_cs ? sschar_dout : ssmap_dout;
-assign ssram_byte_data = A[1] ? ssram_dout[15:8] : ssram_dout[7:0];
-assign ssram_data      = { 24'd0, ssram_byte_data };
 assign ssram_byte_we   = ssram_cs & ~wr_n & ~we_n[0] ? (A[1] ? 2'b10 : 2'b01) : 2'b00;
 assign bram_rd_req     = (ssram_cs | cram_cs | scsi_cs) & sh_cache_cs & sh_cache_rd;
 assign bram_rd_ok      = bram_rd_wait[1];
@@ -520,26 +509,66 @@ always @(posedge clk) begin
     scsi_data_l <= scsi_data;
 end
 
-assign cab_data16 = { 16'd0, A[1] ? cab_dout[15:0] : cab_dout[31:16] };
 
-wire [31:0] cpuba0_mux = cpuba0_word_cs ? cpuba0_data16      :
-                         flash1_cs             ? cpuba0_data_flash1 :
-                         cpuba0_data;
+// CPU read data mux.
+// The SH-2 only captures cpu_din when cache_ok is high, and cache_ok needs
+// cache_req_l, so it is never seen earlier than two clk edges after the
+// request address A is latched by jtsh7604 (A = cpu_a_l while req_active).
+// The source select can therefore be decoded from A and registered one clk
+// ahead, so the data path into the SH-2 is a flat AND-OR of the selected
+// source instead of a 13-level priority chain (it was a failing setup path
+// on MiSTer at 112 MHz -> 56 MHz). The one-hot below follows the exact
+// priority of the former chain, so the selected value is unchanged.
+localparam DSEL_W = 23;
+reg  [DSEL_W-1:0] dsel, dsel_nx;
 
 always @* begin
-    cpu_din = cpuba0_bus_cs ? cpuba0_mux    :
-              flash2_cs     ? cpuba0_data_flash2 :
-              fram_cs       ? fram_d32      :
-              ppu_cs        ? (A[7:1] == 7'h06 ? { 29'd0, dma_busy } : 32'd0) :
-              cram_cs       ? cram_data     :
-              snd_cs        ? snd_data      :
-              charram_cs    ? charram_data16:
-              gfxflash_cs   ? gfxflash_data16:
-              input_cs      ? cab_data16    :
-              dipsw_cs      ? 32'hffff_ffff :
-              eeprom_cs     ? eeprom_data   :
-              ssram_cs      ? ssram_data    :
-              scsi_cs       ? scsi_data_l   : 32'd0;
+    dsel_nx = 0;
+    if      (cpuba0_bus_cs) dsel_nx[ cpuba0_word_cs ? 0 : flash1_cs ? 1 : 2 ] = 1;
+    else if (flash2_cs    ) dsel_nx[3]  = 1;
+    else if (fram_cs      ) dsel_nx[4]  = 1;
+    else if (ppu_cs       ) dsel_nx[5]  = A[7:1] == 7'h06;
+    else if (cram_cs      ) dsel_nx[6]  = 1;
+    else if (snd_cs       ) dsel_nx[7]  = 1;
+    else if (charram_cs   ) dsel_nx[ A[1] ?  8 :  9 ] = 1;
+    else if (gfxflash_cs  ) dsel_nx[ A[1] ? 10 : 11 ] = 1;
+    else if (input_cs     ) dsel_nx[ A[1] ? 12 : 13 ] = 1;
+    else if (dipsw_cs     ) dsel_nx[14] = 1;
+    else if (eeprom_cs    ) dsel_nx[15] = 1;
+    else if (ssram_cs     ) begin
+        if      (ssscr_cs ) dsel_nx[ A[1] ? 16 : 17 ] = 1;
+        else if (sschar_cs) dsel_nx[ A[1] ? 18 : 19 ] = 1;
+        else                dsel_nx[ A[1] ? 20 : 21 ] = 1;
+    end
+    else if (scsi_cs      ) dsel_nx[22] = 1;
+end
+
+always @(posedge clk) dsel <= dsel_nx;
+
+always @* begin
+    cpu_din = ({32{dsel[ 0]}} & cpuba0_data16                         ) |
+              ({32{dsel[ 1]}} & cpuba0_data_flash1                    ) |
+              ({32{dsel[ 2]}} & cpuba0_data                           ) |
+              ({32{dsel[ 3]}} & cpuba0_data_flash2                    ) |
+              ({32{dsel[ 4]}} & fram_d32                              ) |
+              ({32{dsel[ 5]}} & { 29'd0, dma_busy }                   ) |
+              ({32{dsel[ 6]}} & cram_data                             ) |
+              ({32{dsel[ 7]}} & snd_data                              ) |
+              ({32{dsel[ 8]}} & { 16'd0, charram_data[15:0] }         ) |
+              ({32{dsel[ 9]}} & { 16'd0, charram_data[31:16] }        ) |
+              ({32{dsel[10]}} & { 16'd0, gfxflash_dout_eff[15:0] }    ) |
+              ({32{dsel[11]}} & { 16'd0, gfxflash_dout_eff[31:16] }   ) |
+              ({32{dsel[12]}} & { 16'd0, cab_dout[15:0] }             ) |
+              ({32{dsel[13]}} & { 16'd0, cab_dout[31:16] }            ) |
+              ({32{dsel[14]}}                                         ) |
+              ({32{dsel[15]}} & eeprom_data                           ) |
+              ({32{dsel[16]}} & { 24'd0, ssscr_dout[15:8]  }          ) |
+              ({32{dsel[17]}} & { 24'd0, ssscr_dout[7:0]   }          ) |
+              ({32{dsel[18]}} & { 24'd0, sschar_dout[15:8] }          ) |
+              ({32{dsel[19]}} & { 24'd0, sschar_dout[7:0]  }          ) |
+              ({32{dsel[20]}} & { 24'd0, ssmap_dout[15:8]  }          ) |
+              ({32{dsel[21]}} & { 24'd0, ssmap_dout[7:0]   }          ) |
+              ({32{dsel[22]}} & scsi_data_l                           );
 end
 
 `ifdef CPS3_CPU_TEST
