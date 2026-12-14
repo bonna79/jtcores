@@ -4,15 +4,19 @@
 
 // Keeps the BIOS "CP SYSTEM III" boot logo on screen for HOLD_FRAMES frames.
 // The original BIOS clears it after ~2 frames. The logo is detected as the
-// first frame after reset with at least MIN_LIT bright pixels (any colour
-// component at half scale or more); dim frames drawn before it are ignored.
+// first frame with at least MIN_LIT yellow pixels (red and green at half
+// scale or more, blue below), once SKIP_FRAMES frames have passed since
+// reset. On MiSTer the first frame after the ROM download is a full white or
+// green screen, ~1.65 s before the logo; the skip and the colour test keep it
+// from starting the hold.
 // From the next vertical blank, the SH-2 clock enable is gated until
 // HOLD_FRAMES vertical blanks have passed. Video, DMA and sound keep running,
 // so the logo stays on screen. It only happens once after each reset.
 
 module jtcps3_logo_hold #(
     parameter [7:0]  HOLD_FRAMES = 8'd180,   // 3.02 s at 59.5995 Hz
-    parameter [11:0] MIN_LIT     = 12'd2000, // bright pixels in one frame
+    parameter [11:0] MIN_LIT     = 12'd1000, // yellow pixels in one frame
+    parameter [7:0]  SKIP_FRAMES = 8'd30,    // frames ignored after reset
     parameter        PXL_DIV     = 14        // clk cycles per pixel
 )(
     input            rst,
@@ -37,7 +41,8 @@ reg  [ 1:0] st;
 reg  [ 7:0] frames;
 reg  [19:0] lit_cnt;
 reg         lvbl_l, hold, hold_s;
-wire        bright   = lhbl && lvbl && (red[4] || green[4] || blue[4]);
+reg  [ 7:0] skip;
+wire        bright   = lhbl && lvbl && red[4] && green[4] && !blue[4];
 wire        vb_start = lvbl_l && !lvbl;
 
 always @(posedge clk) begin
@@ -47,6 +52,7 @@ always @(posedge clk) begin
         hold    <= 0;
         lvbl_l  <= 0;
         lit_cnt <= 0;
+        skip    <= 0;
     end else begin
         lvbl_l <= lvbl;
         case( st )
@@ -54,7 +60,8 @@ always @(posedge clk) begin
                 if( bright && lit_cnt != 20'hfffff ) lit_cnt <= lit_cnt + 20'd1;
                 if( vb_start ) begin
                     lit_cnt <= 0;
-                    if( lit_cnt >= MIN_CNT ) begin
+                    if( skip != SKIP_FRAMES ) skip <= skip + 8'd1;
+                    if( lit_cnt >= MIN_CNT && skip == SKIP_FRAMES ) begin
                         st   <= enable ? HOLD : DONE;
                         hold <= enable;
                     end
