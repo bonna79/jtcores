@@ -13,7 +13,7 @@ on:
 jobs:
   # Run jobs in the private mirror only for PRs; keep public triggers unchanged.
   find_unit_sims:
-    if: ${{ github.repository != 'jotego/jtcores-private' || github.event_name == 'pull_request' }}
+    if: ${{ github.repository_owner == 'jotego' && (github.repository != 'jotego/jtcores-private' || github.event_name == 'pull_request') }} # forks lack jotego's private submodules and beta keys
     runs-on: ubuntu-latest
     outputs:
       unitsims: ${{ steps.generate-matrix.outputs.unitsims }}
@@ -32,7 +32,7 @@ jobs:
         echo $UNITSIMS
         echo "unitsims=${UNITSIMS}" >> $GITHUB_OUTPUT
   run_sims:
-    if: ${{ github.repository != 'jotego/jtcores-private' || github.event_name == 'pull_request' }}
+    if: ${{ github.repository_owner == 'jotego' && (github.repository != 'jotego/jtcores-private' || github.event_name == 'pull_request') }} # forks lack jotego's private submodules and beta keys
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -52,7 +52,7 @@ jobs:
         run: |
           docker run --network host -e GITHUB_ACTIONS="${GITHUB_ACTIONS}" -v `pwd`:/jtcores jotego/linter /jtcores/modules/jtframe/devops/xsimunit.sh /jtcores/${{matrix.unitsim}}
   rotation:
-    if: ${{ github.repository != 'jotego/jtcores-private' || github.event_name == 'pull_request' }}
+    if: ${{ github.repository_owner == 'jotego' && (github.repository != 'jotego/jtcores-private' || github.event_name == 'pull_request') }} # forks lack jotego's private submodules and beta keys
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
