@@ -28,7 +28,7 @@ wire [ 1:0] cpu_pal_we,   paldma_we;
 reg  [17:1] cpu_pal_addr_l;
 reg  [15:0] cpu_pal_din_l;
 reg  [ 1:0] cpu_pal_we_l;
-wire        paldma_busy,  paldma_done;
+wire        paldma_busy,  paldma_done, paldma_sel;
 wire        chardma_dma_busy, chardma_dma_done;
 wire        chardma_busy, chardma_done, sprdma_busy;
 wire [ 2:0] video_dma_busy = { paldma_busy, chardma_busy, sprdma_busy };
@@ -77,9 +77,9 @@ assign fram_addr   = main_addr[9:1];
 assign cpu_dodd    = cpu_dout[7:0];
 assign fram_we     = fram_cs & ~rd_wr_n & ~&we_n;
 assign cpu_pal_we  = {2{cram_cs}} & ~we_n[1:0];
-assign pal_addr    = paldma_busy ? paldma_addr : cpu_pal_addr_l;
-assign pal_din     = paldma_busy ? paldma_din  : cpu_pal_din_l;
-assign pal_we      = paldma_busy ? paldma_we   : cpu_pal_we_l;
+assign pal_addr    = paldma_sel  ? paldma_addr : cpu_pal_addr_l;
+assign pal_din     = paldma_sel  ? paldma_din  : cpu_pal_din_l;
+assign pal_we      = paldma_sel  ? paldma_we   : cpu_pal_we_l;
 
 assign cram_data   = { 16'd0, pal_dout };
 assign gfxdma_rd   = gfxdma_active_owner == GFXDMA_CPU   ? main_gfxflash_rd  :
@@ -381,6 +381,7 @@ jtcps3_video u_video(
     .paldma_din     ( paldma_din    ),
     .paldma_we      ( paldma_we     ),
     .paldma_busy    ( paldma_busy   ),
+    .paldma_sel     ( paldma_sel    ),
     .paldma_done    ( paldma_done   ),
     .pal_vaddr      ( pal_vaddr     ),
     .pal_vdata      ( pal_vdata     ),

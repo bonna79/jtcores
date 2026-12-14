@@ -90,6 +90,7 @@ module jtcps3_video(
     output      [15:0]  paldma_din,
     output      [ 1:0]  paldma_we,
     output              paldma_busy,
+    output              paldma_sel,  // palette DMA moving data (busy minus the minimum-time wait)
     output              paldma_done,
     // palette memory
     output      [17:1]  pal_vaddr,
@@ -118,6 +119,7 @@ localparam [ 9:0] V_BLANK_END_DFLT  = 10'h015;
 localparam [ 9:0] V_SCREEN_END_DFLT = 10'h0f5;
 localparam [ 9:0] V_TOTAL_END_DFLT  = 10'h106;
 localparam [ 2:0] PXL_DIV_DFLT      = 3'd3;
+localparam        DMA_MINCLK        = `JTFRAME_MCLK / 10_000;
 localparam [ 9:0] CPS1_V_BLANK_END  = 10'd14;
 
 wire [ 7:0] ppu_addr, ppu_din, ppu_dump;
@@ -180,10 +182,12 @@ assign ss_addr    = cpu_addr[5:1];
 assign ss_cs      = ssreg_cs & (cpu_rnw | ~cpu_we_n[0]);
 assign ss_din     = cpu_dout[7:0];
 
-assign gfxdma_rd    = paldma_busy ? palrd_rd         : zipchar_rd;
-assign gfxdma_addr  = paldma_busy ? palrd_addr[25:2] : zipchar_addr;
-assign palrd_ok     = paldma_busy & gfxdma_ok;
-assign zipchar_ok   =~paldma_busy & gfxdma_ok;
+// paldma_sel excludes the 100us minimum-time wait at the end of a palette
+// DMA, so a character DMA running at the same time is not blocked by it
+assign gfxdma_rd    = paldma_sel ? palrd_rd         : zipchar_rd;
+assign gfxdma_addr  = paldma_sel ? palrd_addr[25:2] : zipchar_addr;
+assign palrd_ok     = paldma_sel & gfxdma_ok;
+assign zipchar_ok   =~paldma_sel & gfxdma_ok;
 assign zipchar_data = gfxdma_data;
 assign palrd_data   = palrd_addr[1] ? gfxdma_data[15:0] : gfxdma_data[31:16];
 
@@ -339,7 +343,9 @@ jtframe_16bit_reg #(.SIMFILE("dmast.bin")) u_16reg(
 `endif
 
 /* verilator tracing_on */
-jtcps3_paldma u_paldma(
+jtcps3_paldma #(
+    .MINCLK     ( DMA_MINCLK      )
+) u_paldma(
     .rst        ( rst             ),
     .clk        ( clk             ),
     .src        ( paldma_src      ),
@@ -356,11 +362,13 @@ jtcps3_paldma u_paldma(
     .dst_din    ( paldma_din      ),
     .dst_we     ( paldma_we       ),
     .busy       ( paldma_busy     ),
+    .src_sel    ( paldma_sel      ),
     .done       ( paldma_done     )
 );
 /* verilator tracing_on */
 jtcps3_chardma #(
-    .DMA_XOR_K  ( 2'd0 )
+    .DMA_XOR_K  ( 2'd0       ),
+    .MINCLK     ( DMA_MINCLK )
 ) u_chardma(
     .rst            ( rst            ),
     .clk            ( clk            ),
