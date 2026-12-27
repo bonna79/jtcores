@@ -38,6 +38,7 @@ main() {
 
     run_linter "$SIM_ARGS" || status=$?
     check_msg || status=$?
+    check_resets || status=$?
     clean_up
     return "$status"
 }
@@ -67,7 +68,7 @@ parse_args() {
             -d|--def) shift
                 add_to_both -d $1;;
             -u|--undef) shift
-                add_to_both --undef $1;;
+                add_to_both -u $1;;
             --nodbg)
                 add_to_jtframe $1
                 add_to_jtsim -d JTFRAME_RELEASE;;
@@ -139,6 +140,10 @@ run_linter() {
 
 check_msg() {
     jtframe msg $CORE
+}
+
+check_resets() {
+    jtframe resets $CORE
 }
 
 clean_up() {

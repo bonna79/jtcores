@@ -4,7 +4,6 @@
 package regression
 
 import (
-	"context"
 	"encoding/binary"
 	"fmt"
 	"hash/crc32"
@@ -14,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -45,7 +45,9 @@ func fake_audio(dir string, last uint64, level int16) error {
 		}
 	}
 	fmt.Fprintf(&idx, "end %d 262154\n", n)
-	if e := os.WriteFile(filepath.Join(dir, "audio.pcm"), pcm, 0640); e != nil { return e }
+	if e := os.WriteFile(filepath.Join(dir, "audio.pcm"), pcm, 0640); e != nil {
+		return e
+	}
 	return os.WriteFile(filepath.Join(dir, "audio.idx"), []byte(idx.String()), 0640)
 }
 
@@ -55,13 +57,74 @@ func need_ffmpeg(t *testing.T) {
 	}
 }
 
+func TestMixerPeakCount(t *testing.T) {
+	need_ffmpeg(t)
+	lab := new_lab()
+	lab.audio["a1"] = 10
+	lab.peaks = map[string]uint32{"a1": 65539}
+	opts, out := fake_run(t, lab, "m1")
+	p := run_games(t, opts, out)
+	game := filepath.Join(opts.Root, "aaa", "a1")
+	got := p.Games["aaa/a1"].SndPeak
+	if got == nil || *got != 65539 || p.Games["aaa/a2"].SndPeak != nil {
+		t.Fatalf("peak count: %+v", p.Games)
+	}
+	if _, err := os.Stat(filepath.Join(game, "new", "audio.peak")); !os.IsNotExist(err) {
+		t.Error("audio.peak left in capture")
+	}
+	rows := review_levels(game, "new")
+	if len(rows) != 1 || rows[0].SndPeak != "65539" || !rows[0].Clipped {
+		t.Fatalf("peak review: %+v", rows)
+	}
+	if err := os.Rename(filepath.Join(game, "new"), filepath.Join(game, "ref")); err != nil {
+		t.Fatal(err)
+	}
+	lab.peaks["a1"] = 0
+	if err := os.Remove(filepath.Join(opts.Root, "log", p.Commit[:7]+".json")); err != nil {
+		t.Fatal(err)
+	}
+	p = run_games(t, opts, out)
+	g := p.Games["aaa/a1"]
+	if g.Result != Pass || g.SndPeak == nil || *g.SndPeak != 0 {
+		t.Fatalf("same PCM, no clips: %+v", g)
+	}
+	quiet := &game_audio{LUFS: -33, Peak: -12, GameVol: 128}
+	games := []GameResult{{Core: "aaa", Setname: "a1", Audio: quiet, SndPeak: got}, {Core: "aaa", Setname: "a2", Audio: quiet, SndPeak: g.SndPeak}, {Core: "aaa", Setname: "a3"}}
+	report := format_github_summary(Summary{Games: games}, "")
+	if !strings.Contains(report, "1 of 2 measured games") || !strings.Contains(report, "| `aaa/a1` | 65539 |") || strings.Contains(report, "setname=\"a1\"") || !strings.Contains(report, "setname=\"a2\"") {
+		t.Fatal(report)
+	}
+}
+
+func TestInvalidMixerPeakCount(t *testing.T) {
+	for _, raw := range []string{"", "-1", "3 4", "4294967296", "3202"} {
+		dir := t.TempDir()
+		if err := fake_audio(dir, 1, 1); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "audio.peak"), []byte(raw), 0640); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := reduce_audio(t.Context(), dir, 1, 1); err == nil || !strings.Contains(err.Error(), "audio.peak") {
+			t.Errorf("%q: %v", raw, err)
+		}
+	}
+}
+
 func TestReduceAudio(t *testing.T) {
 	need_ffmpeg(t)
 	dir := t.TempDir()
-	if e := fake_audio(dir, 30, 100); e != nil { t.Fatal(e) }
+	if e := fake_audio(dir, 30, 100); e != nil {
+		t.Fatal(e)
+	}
 	pcm, _ := os.ReadFile(filepath.Join(dir, "audio.pcm"))
-	if note, e := reduce_audio(context.Background(), dir, 1, 30); e != nil || note != "" { t.Fatal(note, e) }
-	frames, e := read_audio_crc(filepath.Join(dir, audio_crc_name)); if e != nil { t.Fatal(e) }
+	if note, e := reduce_audio(t.Context(), dir, 1, 30); e != nil || note != "" {
+		t.Fatal(note, e)
+	}
+	frames, e := read_audio_crc(filepath.Join(dir, audio_crc_name))
+	if e != nil {
+		t.Fatal(e)
+	}
 	if len(frames) != 30 {
 		t.Fatalf("%d frames", len(frames))
 	}
@@ -83,13 +146,13 @@ func TestReduceAudio(t *testing.T) {
 	if e != nil || !strings.HasPrefix(string(flac), "fLaC") {
 		t.Errorf("audio.flac: %v", e)
 	}
-	if _, e = reduce_audio(context.Background(), t.TempDir(), 1, 5); e != nil {
+	if _, e = reduce_audio(t.Context(), t.TempDir(), 1, 5); e != nil {
 		t.Errorf("a folder without audio: %v", e)
 	}
 	empty := t.TempDir()
 	os.WriteFile(filepath.Join(empty, "audio.idx"), []byte("end 0 0\n"), 0640)
 	os.WriteFile(filepath.Join(empty, "audio.pcm"), nil, 0640)
-	if note, e := reduce_audio(context.Background(), empty, 1, 5); e != nil || note != "" {
+	if note, e := reduce_audio(t.Context(), empty, 1, 5); e != nil || note != "" {
 		t.Errorf("no samples: %q %v", note, e)
 	}
 	if left, _ := filepath.Glob(filepath.Join(empty, "*")); len(left) != 0 {
@@ -101,7 +164,9 @@ func TestReduceAudio(t *testing.T) {
 func silence_capture(t *testing.T, lo, hi uint64) string {
 	t.Helper()
 	dir := t.TempDir()
-	if e := fake_audio(dir, 300, 100); e != nil { t.Fatal(e) }
+	if e := fake_audio(dir, 300, 100); e != nil {
+		t.Fatal(e)
+	}
 	pcm, _ := os.ReadFile(filepath.Join(dir, "audio.pcm"))
 	start := 0
 	for f := uint64(0); f <= 301; f++ {
@@ -122,14 +187,14 @@ func TestReduceAudioSilent(t *testing.T) {
 		keep         bool
 	}{
 		{1, 300, 1, true},
-		{1, 0, 1, false},       // all zeros
-		{1, 99, 100, false},    // sound only before the compared frames
-		{200, 229, 1, true},    // 9 audible blocks of 47
-		{200, 200, 1, false},   // 4 audible blocks of 47
+		{1, 0, 1, false},     // all zeros
+		{1, 99, 100, false},  // sound only before the compared frames
+		{200, 229, 1, true},  // 9 audible blocks of 47
+		{200, 200, 1, false}, // 4 audible blocks of 47
 	}
 	for _, c := range cases {
 		dir := silence_capture(t, c.lo, c.hi)
-		note, e := reduce_audio(context.Background(), dir, c.from, 300)
+		note, e := reduce_audio(t.Context(), dir, c.from, 300)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -154,39 +219,43 @@ func TestLoudness(t *testing.T) {
 		}
 		return pcm
 	}
-	for _, rate := range []int{48000, audio_rate} {
-		// BS.1770: a 0 dBFS 1 kHz sine reads -3.01 LUFS in one channel, 0 in both
-		tone := sine(20, 1, rate)
-		l := measure_loudness(tone, rate)
-		if math.Abs(l.lufs) > 0.05 || l.audible != l.blocks {
-			t.Errorf("%d Hz: %.2f LUFS, %d/%d audible", rate, l.lufs, l.audible, l.blocks)
-		}
-		quiet := append(append(make([]byte, 4*200*rate), tone...), make([]byte, 4*200*rate)...)
-		q := measure_loudness(quiet, rate)
-		if math.Abs(q.lufs-l.lufs) > 0.1 || q.audible_ratio() > 0.06 {
-			t.Errorf("%d Hz with silence: %.2f LUFS, %.2f audible", rate, q.lufs, q.audible_ratio())
-		}
-	}
 	if l := measure_loudness(nil, audio_rate); l.blocks != 0 || !math.IsNaN(l.lufs) {
 		t.Errorf("no samples: %+v", l)
+	}
+	// each rate measures 420 s of audio, so they run in parallel
+	for _, rate := range []int{48000, audio_rate} {
+		t.Run(strconv.Itoa(rate), func(t *testing.T) {
+			t.Parallel()
+			// BS.1770: a 0 dBFS 1 kHz sine reads -3.01 LUFS in one channel, 0 in both
+			tone := sine(20, 1, rate)
+			l := measure_loudness(tone, rate)
+			if math.Abs(l.lufs) > 0.05 || l.audible != l.blocks {
+				t.Errorf("%d Hz: %.2f LUFS, %d/%d audible", rate, l.lufs, l.audible, l.blocks)
+			}
+			quiet := append(append(make([]byte, 4*200*rate), tone...), make([]byte, 4*200*rate)...)
+			q := measure_loudness(quiet, rate)
+			if math.Abs(q.lufs-l.lufs) > 0.1 || q.audible_ratio() > 0.06 {
+				t.Errorf("%d Hz with silence: %.2f LUFS, %.2f audible", rate, q.lufs, q.audible_ratio())
+			}
+		})
 	}
 }
 
 func TestReduceAudioErrors(t *testing.T) {
 	cases := map[string]string{
-		"0 0\n1 2\n2 4\nend 8 1\n":        "lacks frame 3",
-		"0 0\n1 2\n2 4\n3 6\nend 8 1\n":   "lacks frame 4",
-		"0 0\n1 2\n2 4\n3 6\nend 9 1\n":   "has 32 bytes",
-		"0 0\n1 2\n3 4\n4 6\nend 8 1\n":   "lacks frame 2",
-		"0 0\n2 2\n1 4\nend 8 1\n":        "line 3",
-		"0 0\n1 2\n2 4\n3 6\n":            "no end line",
-		"0 0\n1 2\n2 4\nend 8 1\n3 6\n":   "after the end line",
+		"0 0\n1 2\n2 4\nend 8 1\n":      "lacks frame 3",
+		"0 0\n1 2\n2 4\n3 6\nend 8 1\n": "lacks frame 4",
+		"0 0\n1 2\n2 4\n3 6\nend 9 1\n": "has 32 bytes",
+		"0 0\n1 2\n3 4\n4 6\nend 8 1\n": "lacks frame 2",
+		"0 0\n2 2\n1 4\nend 8 1\n":      "line 3",
+		"0 0\n1 2\n2 4\n3 6\n":          "no end line",
+		"0 0\n1 2\n2 4\nend 8 1\n3 6\n": "after the end line",
 	}
 	for idx, want := range cases {
 		dir := t.TempDir()
 		os.WriteFile(filepath.Join(dir, "audio.idx"), []byte(idx), 0640)
 		os.WriteFile(filepath.Join(dir, "audio.pcm"), make([]byte, 32), 0640)
-		_, e := reduce_audio(context.Background(), dir, 1, 3)
+		_, e := reduce_audio(t.Context(), dir, 1, 3)
 		if e == nil || !strings.Contains(e.Error(), want) {
 			t.Errorf("%q: %v, want %q", idx, e, want)
 		}
@@ -262,7 +331,7 @@ func TestRunAudio(t *testing.T) {
 	if p.Games["aaa/a2"].Audio != nil {
 		t.Error("a2 has no audio but reports a loudness")
 	}
-	report := formatGitHubSummary(Summary{RunID: p.Commit, Games: []GameResult{{Core: "aaa", Setname: "a1", Outcome: Pass, Audio: p.Games["aaa/a1"].Audio}}}, "")
+	report := format_github_summary(Summary{RunID: p.Commit, Games: []GameResult{{Core: "aaa", Setname: "a1", Outcome: Pass, Audio: p.Games["aaa/a1"].Audio}}}, "")
 	if !strings.Contains(report, "## Audio levels") || !strings.Contains(report, "{ setname=\"a1\", value=0x") {
 		t.Errorf("report without audio advice for %+v:\n%s", *p.Games["aaa/a1"].Audio, report)
 	}
@@ -313,11 +382,11 @@ func TestRunAudio(t *testing.T) {
 func TestSilenceNote(t *testing.T) {
 	dir := t.TempDir()
 	for line, want := range map[string]string{
-		"# frames 100-4000: -21.0 LUFS, 74% audible":       "",
+		"# frames 100-4000: -21.0 LUFS, 74% audible":                "",
 		"# frames 100-4000: -21.0 LUFS, 7% audible, peak -2.4 dBFS": "audio too silent, 7% audible",
-		"# frames 100-4000: no audible block, 0% audible":  "audio too silent, 0% audible",
-		"# frames 100-4000: -40.2 LUFS, 9% audible":        "audio too silent, 9% audible",
-		"# frame samples crc32":                            "",
+		"# frames 100-4000: no audible block, 0% audible":           "audio too silent, 0% audible",
+		"# frames 100-4000: -40.2 LUFS, 9% audible":                 "audio too silent, 9% audible",
+		"# frame samples crc32":                                     "",
 	} {
 		path := filepath.Join(dir, "audio.crc")
 		os.WriteFile(path, []byte(line+"\n1 3200 00000000\n"), 0640)
@@ -360,12 +429,12 @@ func TestAdviseVolume(t *testing.T) {
 		vol    int
 		result string
 	}{
-		"quiet": {0xFF, "-24.0"},
-		"loud":  {0x1D, "-22.9"},
-		"blast": {0x10, "-18.1, lower the core gain 4.9 dB"},
-		"faint": {0xFF, "-34.0, raise the core gain 11.0 dB"},
-		"peaky": {0x8F, "-29.0, peaks limit the gain"},
-		"unset": {0x1D, "-22.9"},
+		"quiet":   {0xFF, "-24.0"},
+		"loud":    {0x1D, "-22.9"},
+		"blast":   {0x10, "-18.1, lower the core gain 4.9 dB"},
+		"faint":   {0xFF, "-34.0, raise the core gain 11.0 dB"},
+		"peaky":   {0x8F, "-29.0, peaks limit the gain"},
+		"unset":   {0x1D, "-22.9"},
 		"lowered": {0x8F, "-23.0"},
 	}
 	got := advise_volume(games)
@@ -408,8 +477,8 @@ func TestBlankFrames(t *testing.T) {
 	if is_blank(img) {
 		t.Error("2 pixels in 200 are blank")
 	}
-	for x := 0; x < 20; x++ {
-		for y := 0; y < 10; y++ {
+	for x := range 20 {
+		for y := range 10 {
 			img.Set(x, y, color.RGBA{0, 0, 200, 255})
 		}
 	}

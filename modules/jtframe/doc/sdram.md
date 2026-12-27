@@ -34,12 +34,13 @@ Bit    |  Use                      | Set by
 4      | V. frame bit 1            | mame.xml
 5      | Horizontal frame bit 0    | mame.xml
 6      | H. frame bit 1            | mame.xml
-7      | N/A*                      |
+7      | One-player light gun*     | mame.xml
 15-8   | sound volume              | mame2mra.toml's audio section
 16     | dial input enable         | mame2mra.toml's buttons section
 17     | reverse the dial          | mame2mra.toml's buttons section
 
-* Bits 7 and above are not supported by MiST-family ARC loading.
+* Bits 7 and above are not supported by MiST-family ARC loading. See
+[inputs.md](inputs.md#one-player-light-gun-games) for bit 7.
 
 If JTFRAME_VERTICAL is defined, bit 0 is set during power up. The contents of core_mod can be set by defining a index=1 rom in the MRA file.
 
@@ -123,7 +124,6 @@ In order to tackle these two problems, it is possible to create a YAML file call
 ```
 sdram:
   preaddr: true
-  noswab: true
   banks:
     -
       buses:
@@ -174,19 +174,12 @@ When a *mem.yaml* file exists, *jtframe* automatically declares the **JTFRAME_ME
 
 ## Ports in the Game Module
 
-The memory ports can be taken into the design by including the file `mem_ports.inc`, which will be created if the include state is found. The ports can be automatically added to the core game module by adding this at the bottom of the port list:
+`jtframe mem` always writes the memory ports to `mem_ports.inc`. The game module takes them by including `jtframe_game_ports.inc` in its port list:
 
 ```
-    /* jtframe mem_ports */
-);
-
-or
-
-    `include "mem_ports.inc"
+    `include "jtframe_game_ports.inc"
 );
 ```
-
-Note that no ports should be added manually after the `jtframe mem_ports` line.
 
 Following the standard [naming convention](style.md) for memories, 8-bit memory ports start at memory address 0, 16-bit ports at 1 and 32-bit ports at 2.
 
