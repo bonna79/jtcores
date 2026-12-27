@@ -1,0 +1,46 @@
+name: Bundle compiled cores
+
+# Fork helper: joins the release artifacts of one "Compile selected cores"
+# run into a single zip. Runs only on pushes to tools/bundle-* branches.
+on:
+  push:
+    branches: [ 'tools/bundle-*' ]
+
+jobs:
+  bundle:
+    if: github.repository_owner != 'jotego'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    env:
+      RUN_ID: '52178619643'
+      CORES: 'argus meikyu nemsis pole bombjack sys1'
+    steps:
+      - name: Download release artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p dl bundle/_Arcade/cores
+          for c in $CORES; do
+            gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n "release-mister-$c" -D "dl/$c"
+          done
+          find dl -type f | sort
+      - name: Build MiSTer folder tree
+        run: |
+          set -e
+          for c in $CORES; do
+            n=$(find "dl/$c" -name '*.rbf' | wc -l)
+            test "$n" -ge 1 || { echo "no RBF for $c"; exit 1; }
+            find "dl/$c" -name '*.rbf' -exec cp {} bundle/_Arcade/cores/ \;
+            if [ -d "dl/$c/mra" ]; then cp -r "dl/$c/mra/." bundle/_Arcade/; fi
+          done
+          echo "RBF:"; ls -la bundle/_Arcade/cores
+          echo "MRA: $(find bundle -name '*.mra' | wc -l)"
+          find bundle -name '*.rbf' -exec sha256sum {} \;
+      - uses: actions/upload-artifact@v6
+        with:
+          name: mister-cores-20261227-argus-meikyu-nemsis-pole-bombjack-sys1
+          path: bundle
+          retention-days: 30
