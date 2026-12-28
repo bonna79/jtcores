@@ -27,6 +27,7 @@ jobs:
             gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n "release-mister-$c" -D "dl/$c"
           done
           find dl -type f | sort
+          echo "===== Argus.mra ====="; cat "dl/argus/mra/Argus.mra"; echo; echo "===== end ====="
       - name: Build MiSTer folder tree
         run: |
           set -e
