@@ -27,7 +27,7 @@ jobs:
             gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n "release-mister-$c" -D "dl/$c"
           done
           find dl -type f | sort
-          echo "===== Argus.mra ====="; cat "dl/argus/mra/Argus.mra"; echo; echo "===== end ====="
+          echo "===== beta refs ====="; grep -rn -i "beta" dl --include=*.mra | head -60 || true; echo "files: $(grep -rl -i beta dl --include=*.mra | wc -l)"; echo "===== end ====="
       - name: Build MiSTer folder tree
         run: |
           set -e
