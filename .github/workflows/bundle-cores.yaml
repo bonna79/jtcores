@@ -27,7 +27,7 @@ jobs:
             gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n "release-mister-$c" -D "dl/$c"
           done
           find dl -type f | sort
-          echo "===== beta refs ====="; grep -rn -i "beta" dl --include=*.mra | head -60 || true; echo "files: $(grep -rl -i beta dl --include=*.mra | wc -l)"; echo "===== end ====="
+          echo "===== beta refs ====="; for f in dl/*/mister/*.yml; do echo "## $f"; grep -n -i -E "beta|unlock" "$f" || echo "(none)"; done; echo "## argus yml head"; head -40 dl/argus/mister/jtargus.yml; echo "## mra zip lines"; grep -rhn -o 'zip="[^"]*"' dl --include=*.mra | sort | uniq -c | sort -rn | head -20; echo "===== end ====="
       - name: Build MiSTer folder tree
         run: |
           set -e
