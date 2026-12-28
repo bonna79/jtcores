@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -31,16 +32,16 @@ func TestPatchVariantLoadsProgramAfterNvram(t *testing.T) {
 		t.Fatal(err)
 	}
 	source.configure_variant(variant, rom_by_index(variant, "0"))
-	if got := variant.GetNode("rbf").GetText(); got != "stock" {
+	if got := variant.Child("rbf").GetText(); got != "stock" {
 		t.Errorf("variant RBF %q, want stock", got)
 	}
-	if variant.FindMatch(func(node *xmlnode.XMLNode) bool { return node.GetName() == "misteronly" }) == nil {
+	if variant.MatchChild(func(node *xmlnode.XMLNode) bool { return node.GetName() == "misteronly" }) == nil {
 		t.Fatal("MiSTer-only variant should carry its target marker")
 	}
-	if got := variant.GetNode("nvram").GetAttr("size"); got != "8" {
+	if got := variant.Child("nvram").GetAttr("size"); got != "8" {
 		t.Errorf("variant NVRAM size %q, want 8", got)
 	}
-	defaults := rawdata2bytes(rom_by_index(variant, "2").GetNode("part").GetText())
+	defaults := rawdata2bytes(rom_by_index(variant, "2").Child("part").GetText())
 	if !bytes.Equal(defaults, []byte{1, 2, 3, 4, 0, 0, 0, 0}) {
 		t.Errorf("variant defaults %x", defaults)
 	}
@@ -48,7 +49,7 @@ func TestPatchVariantLoadsProgramAfterNvram(t *testing.T) {
 	if children[len(children)-1].GetAttr("index") != "0" {
 		t.Fatal("program ROM does not follow NVRAM")
 	}
-	if root.GetNode("rbf").GetText() != "stock" || root.GetNode("nvram").GetAttr("size") != "4" {
+	if root.Child("rbf").GetText() != "stock" || root.Child("nvram").GetAttr("size") != "4" {
 		t.Fatal("variant changed the stock MRA")
 	}
 }
@@ -79,8 +80,6 @@ JTFRAME_LF_VW=8
 	write("cores/audit/cfg/mame2mra.toml", []byte(`
 [parse]
 sourcefile=["audit.cpp"]
-[cheat]
-disable=true
 [header]
 embed=["key"]
 offset={regions=["scorecode"], optional=["scorecode"]}
@@ -118,7 +117,7 @@ altversion="Scores"
 	}
 	write_manifest := func(name, digest string, binary []byte) {
 		t.Helper()
-		patches := []ROMPatch{{Selectable: Selectable{Setname: name}, Altversion: "Scores", Offset: 2, Data: "BA DC"}}
+		patches := []ROMPatch{{Setname: name, Altversion: "Scores", Offset: 2, Data: "BA DC"}}
 		if err := write_patch_toml(manifest_path(name), patches, digest, binary); err != nil {
 			t.Fatal(err)
 		}
@@ -128,7 +127,7 @@ altversion="Scores"
 		write_manifest(name, fingerprint, code)
 	}
 
-	args := Args{Core: "audit", Target: "mister", SkipROM: true, SkipPocket: true, Xml_path: filepath.Join(root, "doc/mame.xml")}
+	args := Args{Core: "audit", SkipROM: true, SkipPocket: true, Xml_path: filepath.Join(root, "doc/mame.xml")}
 	if err := args.Convert(); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +197,8 @@ func TestGeneratedPatchTomlRoundTrip(t *testing.T) {
 	code := []byte{0x4e, 0x75}
 	const fingerprint = "stock-layout"
 	want := []ROMPatch{
-		{Selectable: Selectable{Setname: "test"}, Altversion: "Scores", Offset: 2, Data: "BA DC\nFE DC"},
+		{Setname: "test", Altversion: "Scores", Offset: 2, Data: "BA DC FE DC"},
+		{Setname: "test", Altversion: "Scores", Offset: 16, Data: strings.Repeat("AB CD ", 8) + "EF"},
 	}
 	if err := write_patch_toml(path, want, fingerprint, code); err != nil {
 		t.Fatal(err)
@@ -207,41 +207,65 @@ func TestGeneratedPatchTomlRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if strings.Count(string(text), "[[ROM.patches]]") != 1 || !bytes.Contains(text, []byte("hunks = [")) {
+		t.Fatalf("patches should share one table:\n%s", text)
+	}
 	read := func(setname string, limit int) ([]ROMPatch, error) {
 		return read_patch_toml(bytes.NewReader(text), setname, "Scores", limit, fingerprint, code)
 	}
-	got, err := read("test", 6)
+	got, err := read("test", 33)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].Offset != 2 || !bytes.Equal(rawdata2bytes(got[0].Data), rawdata2bytes(want[0].Data)) {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("round-trip patches: %+v", got)
 	}
-	if _, err := read("other", 6); err == nil {
+	if _, err := read("other", 33); err == nil {
 		t.Fatal("accepted a patch for the wrong set")
 	}
-	if _, err := read("test", 5); err == nil {
+	if _, err := read("test", 32); err == nil {
 		t.Fatal("accepted a patch extending outside of the program")
 	}
-	if _, err := read_patch_toml(bytes.NewReader(text), "test", "Scores", 6, "different-layout", code); err == nil {
+	if _, err := read_patch_toml(bytes.NewReader(text), "test", "Scores", 33, "different-layout", code); err == nil {
 		t.Fatal("accepted a patch for the wrong ROM layout")
 	}
-	if _, err := read_patch_toml(bytes.NewReader(text), "test", "Scores", 6, fingerprint, []byte{0x4e, 0x71}); err == nil {
+	if _, err := read_patch_toml(bytes.NewReader(text), "test", "Scores", 33, fingerprint, []byte{0x4e, 0x71}); err == nil {
 		t.Fatal("accepted a patch with a mismatched score PROM")
 	}
 	for _, invalid := range []struct {
 		old, new string
 	}{
-		{"offset = 0x2\n", ""},
+		{"offset = 0x2, ", ""},
+		{"offset = 0x10", "offset = 0x5"},
 		{"data = \"BA DC FE DC\"", "data = \"DCA0\""},
-		{"data = \"BA DC FE DC\"", "data = \"DC A0\"\nexpected = \"BA DC\""},
+		{"data = \"BA DC FE DC\"", "data = \"DC A0\", expected = \"BA DC\""},
+		{"hunks = [", "offset = 0x2\ndata = \"\"\nhunks = ["},
 	} {
 		item := bytes.Replace(text, []byte(invalid.old), []byte(invalid.new), 1)
 		if bytes.Equal(item, text) {
 			t.Fatalf("invalid test did not alter %q", invalid.old)
 		}
-		if _, err := read_patch_toml(bytes.NewReader(item), "test", "Scores", 6, fingerprint, code); err == nil {
+		if _, err := read_patch_toml(bytes.NewReader(item), "test", "Scores", 33, fingerprint, code); err == nil {
 			t.Fatal("accepted malformed patch TOML")
 		}
+	}
+	legacy := fmt.Sprintf(`
+[ROM]
+fingerprint = %q
+binary_sha256 = "%x"
+[[ROM.patches]]
+setname = "test"
+altversion = "Scores"
+offset = 2
+data = "BA DC FE DC"
+[[ROM.patches]]
+setname = "test"
+altversion = "Scores"
+offset = 16
+data = %q
+`, fingerprint, sha256.Sum256(code), want[1].Data)
+	got, err = read_patch_toml(strings.NewReader(legacy), "test", "Scores", 33, fingerprint, code)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("legacy manifest: patches %+v, error %v", got, err)
 	}
 }

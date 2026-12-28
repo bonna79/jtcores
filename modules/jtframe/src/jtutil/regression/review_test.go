@@ -5,7 +5,6 @@ package regression
 
 import (
 	"bytes"
-	"context"
 	"encoding/binary"
 	"image"
 	"image/color"
@@ -31,8 +30,12 @@ func write_game_png(t *testing.T, path string, c color.RGBA) {
 	img.Set(0, 0, color.RGBA{^c.R, ^c.G, ^c.B, 255})
 	var data bytes.Buffer
 	png.Encode(&data, img)
-	if e := os.MkdirAll(filepath.Dir(path), 0750); e != nil { t.Fatal(e) }
-	if e := os.WriteFile(path, data.Bytes(), 0640); e != nil { t.Fatal(e) }
+	if e := os.MkdirAll(filepath.Dir(path), 0750); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(path, data.Bytes(), 0640); e != nil {
+		t.Fatal(e)
+	}
 }
 
 func write_test_png(t *testing.T, path string, c color.RGBA) {
@@ -204,10 +207,14 @@ func TestReviewRefs(t *testing.T) {
 	defer server.Close()
 	get := func(path string) string {
 		r, e := http.Get(server.URL + path)
-		if e != nil { t.Fatal(e) }
+		if e != nil {
+			t.Fatal(e)
+		}
 		defer r.Body.Close()
 		body, _ := io.ReadAll(r.Body)
-		if r.StatusCode != 200 { t.Fatalf("%s: %d %s", path, r.StatusCode, body) }
+		if r.StatusCode != 200 {
+			t.Fatalf("%s: %d %s", path, r.StatusCode, body)
+		}
 		return string(body)
 	}
 	reject := func(set string) int {
@@ -216,7 +223,9 @@ func TestReviewRefs(t *testing.T) {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("X-Review", "1")
 		r, e := http.DefaultClient.Do(req)
-		if e != nil { t.Fatal(e) }
+		if e != nil {
+			t.Fatal(e)
+		}
 		r.Body.Close()
 		return r.StatusCode
 	}
@@ -270,7 +279,10 @@ func TestReviewAudio(t *testing.T) {
 	os.WriteFile(filepath.Join(quiet, "fail", audio_crc_name), []byte("# frames 2-3: -50.0 LUFS, 4% audible\n2 3 00000002\n3 3 00000004\n"), 0640)
 	server := httptest.NewServer(review_handler(root))
 	defer server.Close()
-	res, e := http.Get(server.URL + "/core/circus"); if e != nil { t.Fatal(e) }
+	res, e := http.Get(server.URL + "/core/circus")
+	if e != nil {
+		t.Fatal(e)
+	}
 	page, _ := io.ReadAll(res.Body)
 	res.Body.Close()
 	for _, want := range []string{"<span>0/1 frames differ</span> · <span class=\"bad\">audio 1/2 frames differ</span>", "fail · <span class=\"bad\">audio too silent, 4% audible</span>",
@@ -280,7 +292,10 @@ func TestReviewAudio(t *testing.T) {
 			t.Errorf("the page lacks %q", want)
 		}
 	}
-	res, e = http.Get(server.URL + "/file/circus/circusc/fail/audio.flac"); if e != nil { t.Fatal(e) }
+	res, e = http.Get(server.URL + "/file/circus/circusc/fail/audio.flac")
+	if e != nil {
+		t.Fatal(e)
+	}
 	res.Body.Close()
 	if res.Header.Get("Content-Type") != "audio/flac" {
 		t.Errorf("FLAC served as %q", res.Header.Get("Content-Type"))
@@ -297,40 +312,45 @@ func TestReviewLevels(t *testing.T) {
 		os.WriteFile(filepath.Join(game, slot, "audio.flac"), []byte("fLaC"), 0640)
 	}
 	os.WriteFile(filepath.Join(game, "ref", audio_crc_name), []byte("# frames 2-3: -21.0 LUFS, 74% audible, peak -2.4 dBFS\n2 3 00000001\n3 3 00000002\n"), 0640)
-	os.WriteFile(filepath.Join(game, "fail", audio_crc_name), []byte("# frames 2-3: -15.0 LUFS, 80% audible, peak -0.1 dBFS\n2 3 00000001\n3 3 00000002\n"), 0640)
+	os.WriteFile(filepath.Join(game, "fail", audio_crc_name), []byte("# frames 2-3: -15.0 LUFS, 80% audible, peak -0.1 dBFS\n# snd_peak 2 of 6 replay samples\n2 3 00000001\n3 3 00000002\n"), 0640)
 	// a reference from before the loudness line: a 1 kHz sine at -12 dBFS in both channels reads -12 LUFS
 	old := filepath.Join(root, "circus", "old")
 	var pcm []byte
-	for i := 0; i < 2*audio_rate; i++ {
+	for i := range 2 * audio_rate {
 		v := uint16(int16(0.25 * 32767 * math.Sin(2*math.Pi*1000*float64(i)/audio_rate)))
 		pcm = binary.LittleEndian.AppendUint16(binary.LittleEndian.AppendUint16(pcm, v), v)
 	}
 	write_game_png(t, filepath.Join(old, "ref", "frame_00000002.png"), red)
 	write_game_png(t, filepath.Join(old, "fail", "frame_00000002.png"), red)
-	if e := write_flac(context.Background(), pcm, filepath.Join(old, "ref", "audio.flac")); e != nil { t.Fatal(e) }
+	if e := write_flac(t.Context(), pcm, filepath.Join(old, "ref", "audio.flac")); e != nil {
+		t.Fatal(e)
+	}
 	os.WriteFile(filepath.Join(old, "ref", audio_crc_name), []byte("2 3 00000001\n"), 0640)
 	os.WriteFile(filepath.Join(old, "fail", "audio.flac"), []byte("fLaC"), 0640)
 	os.WriteFile(filepath.Join(old, "fail", audio_crc_name), []byte("# frames 2-3: -12.0 LUFS, 100% audible, peak -12.0 dBFS\n2 3 00000001\n"), 0640)
 	fresh := filepath.Join(root, "circus", "fresh")
 	write_game_png(t, filepath.Join(fresh, "new", "frame_00000002.png"), red)
 	os.WriteFile(filepath.Join(fresh, "new", "audio.flac"), []byte("fLaC"), 0640)
-	os.WriteFile(filepath.Join(fresh, "new", audio_crc_name), []byte("# frames 2-3: no audible block, 0% audible\n2 3 00000001\n"), 0640)
+	os.WriteFile(filepath.Join(fresh, "new", audio_crc_name), []byte("# frames 2-3: no audible block, 0% audible\n# snd_peak 0 of 3 replay samples\n2 3 00000001\n"), 0640)
 
 	if l, ok := slot_level(filepath.Join(old, "ref")); !ok || math.Abs(l.LUFS+12) > 0.1 || math.Abs(l.Peak+12) > 0.2 || l.Audible != 1 {
 		t.Errorf("level measured from audio.flac: %+v %v", l, ok)
 	}
 	server := httptest.NewServer(review_handler(root))
 	defer server.Close()
-	res, e := http.Get(server.URL + "/core/circus"); if e != nil { t.Fatal(e) }
+	res, e := http.Get(server.URL + "/core/circus")
+	if e != nil {
+		t.Fatal(e)
+	}
 	page, _ := io.ReadAll(res.Body)
 	res.Body.Close()
 	for _, want := range []string{
-		"<tr><td>ref</td><td>-21.0 LUFS</td><td>-2.4 dBFS</td><td>74%</td></tr>",
-		"<tr><td>capture</td><td>-15.0 LUFS</td><td>-0.1 dBFS</td><td>80%</td></tr>",
-		`<tr><td>change</td><td class="changed">&#43;6.0 dB</td><td>&#43;2.3 dB</td><td>-</td></tr>`,
+		"<tr><td>ref</td><td>-21.0 LUFS</td><td>-2.4 dBFS</td><td>74%</td><td>–</td></tr>",
+		"<tr><td>capture</td><td>-15.0 LUFS</td><td>-0.1 dBFS</td><td>80%</td><td class=\"changed\">2</td></tr>",
+		`<tr><td>change</td><td class="changed">&#43;6.0 dB</td><td>&#43;2.3 dB</td><td>-</td><td></td></tr>`,
 		"<tr><td>ref</td><td>-12.0 LUFS</td>",
 		`<tr><td>change</td><td>&#43;0.0 dB</td>`,
-		"<tr><td>capture</td><td>silent</td><td>-</td><td>0%</td></tr>",
+		"<tr><td>capture</td><td>silent</td><td>-</td><td>0%</td><td>0</td></tr>",
 	} {
 		if !strings.Contains(string(page), want) {
 			t.Errorf("the page lacks %q", want)
@@ -338,5 +358,47 @@ func TestReviewLevels(t *testing.T) {
 	}
 	if strings.Count(string(page), "<tr><td>change</td>") != 2 {
 		t.Error("a new game without a reference has a change row")
+	}
+}
+
+func TestReviewFoldsMatchingVideo(t *testing.T) {
+	root := t.TempDir()
+	red, blue := color.RGBA{255, 0, 0, 255}, color.RGBA{0, 0, 255, 255}
+	write_game_png(t, filepath.Join(root, "cps1", "sf2", "ref", "frame_00000100.png"), red)
+	write_game_png(t, filepath.Join(root, "cps1", "sf2", "fail", "frame_00000100.png"), red)
+	write_game_png(t, filepath.Join(root, "cps1", "kod", "ref", "frame_00000100.png"), red)
+	write_game_png(t, filepath.Join(root, "cps1", "kod", "fail", "frame_00000100.png"), blue)
+	// mvsc matches ref frame by frame but lacks one ref frame
+	write_game_png(t, filepath.Join(root, "cps1", "mvsc", "ref", "frame_00000100.png"), red)
+	write_game_png(t, filepath.Join(root, "cps1", "mvsc", "ref", "frame_00000200.png"), red)
+	write_game_png(t, filepath.Join(root, "cps1", "mvsc", "fail", "frame_00000100.png"), red)
+	page, e := review_core_page(root, "cps1")
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, g := range page.Games {
+		if want := g.Set == "sf2"; g.VideoPass() != want {
+			t.Errorf("%s: VideoPass=%v", g.Set, !want)
+		}
+	}
+	server := httptest.NewServer(review_handler(root))
+	defer server.Close()
+	r, e := http.Get(server.URL + "/core/cps1")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer r.Body.Close()
+	body, _ := io.ReadAll(r.Body)
+	if n := strings.Count(string(body), "<details><summary>video matches ref: 1 frames</summary>"); n != 1 {
+		t.Errorf("%d folded games, expected 1", n)
+	}
+	if !strings.Contains(string(body), "/diff/cps1/kod/frame_00000100.png") {
+		t.Error("the differing game lost its frames")
+	}
+	if n := strings.Count(string(body), "</details>"); n != 1 {
+		t.Errorf("%d closing tags, expected 1", n)
+	}
+	if !strings.Contains(string(body), `<span class="bad">ref has 2 frames</span>`) {
+		t.Error("a missing ref frame is not reported")
 	}
 }

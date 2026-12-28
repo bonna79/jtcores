@@ -1,4 +1,5 @@
 /* SPDX-FileCopyrightText: 2026 Jose Tejada Gomez
+ * SPDX-FileCopyrightText: 2026 Andrea Bogazzi
  * SPDX-License-Identifier: GPL-3.0-or-later
  * Date: 28-1-2020 */
 
@@ -87,6 +88,8 @@ jtcps1_main u_main(
     .joystick2   ( joystick2        ),
     .dial_x      ( dial_x           ),
     .dial_y      ( dial_y           ),
+    .joyana_r1   ( joyana_r1        ),
+    .joyana_r2   ( joyana_r2        ),
     .service     ( service          ),
     .tilt        ( 1'b1             ),
     // BUS sharing
@@ -277,6 +280,9 @@ end
 jtcps1_sound u_sound(
     .rst            ( rst_snd[3]    ),
     .clk            ( clk48         ),
+    .cen_fm         ( cen_fm        ),
+    .cen_fm2        ( cen_fm2       ),
+    .cen_oki        ( cen_oki       ),
 
     .dip_fxlevel    ( dip_fxlevel   ),
     // Interface with main CPU

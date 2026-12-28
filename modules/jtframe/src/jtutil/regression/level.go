@@ -18,13 +18,15 @@ import (
 // audio_level is the loudness of a result folder, read from the first line of
 // audio.crc. Folders from before that line are measured from audio.flac
 type audio_level struct {
+	SndPeak             *uint32
 	LUFS, Peak, Audible float64 // LUFS is NaN for silence
 }
 
 type review_level struct {
-	Name                    string
-	Loudness, Peak, Audible string
-	Changed                 bool // the loudness moved by more than level_changed
+	Name                             string
+	Loudness, Peak, Audible, SndPeak string
+	Clipped                          bool
+	Changed                          bool // the loudness moved by more than level_changed
 }
 
 const level_changed = 0.5
@@ -33,10 +35,13 @@ var level_cache sync.Map // audio.flac path and mtime -> audio_level
 
 func slot_level(dir string) (audio_level, bool) {
 	if lufs, audible, peak, ok := audio_header(filepath.Join(dir, audio_crc_name)); ok && (math.IsNaN(lufs) || !math.IsNaN(peak)) {
-		return audio_level{lufs, peak, audible}, true
+		return audio_level{LUFS: lufs, Peak: peak, Audible: audible, SndPeak: audio_snd_peak(filepath.Join(dir, audio_crc_name))}, true
 	}
-	flac := filepath.Join(dir, "audio.flac")
-	st, e := os.Stat(flac); if e != nil { return audio_level{}, false }
+	flac := filepath.Join(dir, audio_flac_name)
+	st, e := os.Stat(flac)
+	if e != nil {
+		return audio_level{}, false
+	}
 	key := flac + "@" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
 	if l, ok := level_cache.Load(key); ok {
 		return l.(audio_level), true
@@ -45,15 +50,22 @@ func slot_level(dir string) (audio_level, bool) {
 	defer cancel()
 	pcm, e := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-loglevel", "error", "-i", flac,
 		"-f", "s16le", "-ac", "2", "-ar", strconv.Itoa(audio_out_rate), "-").Output()
-	if e != nil { return audio_level{}, false }
+	if e != nil {
+		return audio_level{}, false
+	}
 	m := measure_loudness(pcm, audio_out_rate)
-	l := audio_level{m.lufs, m.peak, m.audible_ratio()}
+	l := audio_level{LUFS: m.lufs, Peak: m.peak, Audible: m.audible_ratio()}
 	level_cache.Store(key, l)
 	return l, true
 }
 
 func (l audio_level) row(name string) review_level {
 	r := review_level{Name: name, Loudness: "silent", Peak: "-", Audible: fmt.Sprintf("%.0f%%", 100*l.Audible)}
+	r.SndPeak = "–"
+	if l.SndPeak != nil {
+		r.SndPeak = fmt.Sprint(*l.SndPeak)
+		r.Clipped = *l.SndPeak > 0
+	}
 	if !math.IsNaN(l.LUFS) {
 		r.Loudness = fmt.Sprintf("%.1f LUFS", l.LUFS)
 	}
@@ -66,7 +78,10 @@ func (l audio_level) row(name string) review_level {
 // review_levels gives the rows of the level table: the reference when it has
 // audio, the capture and, for both, the change
 func review_levels(game, slot string) []review_level {
-	got, ok := slot_level(filepath.Join(game, slot)); if !ok { return nil }
+	got, ok := slot_level(filepath.Join(game, slot))
+	if !ok {
+		return nil
+	}
 	ref, has_ref := audio_level{}, false
 	if slot == "fail" {
 		ref, has_ref = slot_level(filepath.Join(game, "ref"))

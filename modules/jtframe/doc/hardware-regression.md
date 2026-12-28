@@ -110,16 +110,17 @@ Commands on the capture UIO range:
 | Opcode | Transfer | Meaning |
 | --- | --- | --- |
 | `0x93 AUD_CTRL` | write one byte | bit 0 set: start, accepted only when idle; it clears the flags, sequence number and record count, and restarts at the ring base. Bit 0 clear: stop. |
-| `0x95 AUD_STATUS` | read 8 words | see below |
+| `0x95 AUD_STATUS` | read 8 words, optionally 10 | see below |
 
 | Word | Content |
 | --- | --- |
 | 0 | `0xA0D1` |
 | 1 | version 1 in the high byte; log2 of the ring size in records in the low byte |
-| 2 | bit 0 running, bit 1 FIFO overrun, bit 2 fault, bit 3 idle |
+| 2 | bit 0 running, bit 1 FIFO overrun, bit 2 fault, bit 3 idle, bit 4 peak counter available |
 | 3 | ring base address bits 31..16 |
 | 4, 5 | records written since start, low word first: always whole bursts |
 | 6, 7 | `clk_sys` cycles per 1,024 samples, low word first |
+| 8, 9 | when word 2 bit 4 is set, replay sample intervals with `snd_peak`, low word first |
 
 CAP CAPS word 4 bit 0 advertises audio capture.
 
@@ -176,6 +177,17 @@ jtutil regression --busy            # is a regression running?
 A regression only needs the MiSTer files. `gh workflow run compile-all.yaml -R jotego/jtcores -f targets=mister`
 builds just those, which is quicker than a full compile-all. Its zip has the same name and lacks the other platforms.
 
+The same run keeps the Quartus reports of the MiSTer builds in a separate GitHub artifact, `<short hash>-reports`.
+`$JTFRAME/devops/save-reports.sh` selects them. `<core>/` holds the map, fit and timing reports and summaries of the
+published RBF, or `<core>/failed-<seed>/` those of every seed when none was published. They are not copied to
+`$JOTEGO/core-builds`. To read them:
+
+```sh
+gh run download <run id> -R jotego/jtcores -n <short hash>-reports -D <empty folder>
+```
+
+`flow.rpt` is left out because it lists the macros, and with them the beta key.
+
 `--commit` takes any commit name that git resolves and unpacks `release/mister`,
 `release/cab` and the top-level MRA files of the compile-all zip named after
 its 7-character short hash. `--poll` asks `gh` for the latest successful
@@ -201,8 +213,8 @@ taken (`--poll` then skips that round).
 The release folder goes to `/media/fat/_<short hash>` of each board with `jtbin2mr`.
 That needs `MISTERPASSWD` and wipes the core settings of the board; a board
 whose copy takes over 10 minutes is left out. The boards are given by
-`--boards` (`mister.home`, `mister2.home` and `mister3.home` by default) and
-share one SSH connection each. Every board takes the next game from a shared
+`--boards`, or else by `boards` in the lab file (see below); with neither the
+run stops. They share one SSH connection each. Every board takes the next game from a shared
 queue:
 
 1. check SSH, Main and its FIFO `/dev/MiSTer_cmd`
@@ -214,12 +226,37 @@ queue:
    refresh rate of the cores)
 5. check that the status is protocol 3 for this game, fetch
    `/tmp/jtcap/<setname>/*.png` and check that every capture frame is there
-6. when the core recorded audio, fetch `audio.pcm` and `audio.idx` too and
+6. when the core recorded audio, fetch `audio.pcm`, `audio.idx` and the optional `audio.peak` and
    reduce them to `audio.crc` and `audio.flac` (see below)
 
 An operational error is retried once, preferably on another board, and is then
 recorded as ERROR with the Main logs. The board reboots after each error and
 leaves the run if it does not come back. Frame mismatches are not retried.
+
+### Lab file
+
+Values specific to one lab live in `$JOTEGO/regression.yaml`, never in the
+repository. A missing file, or a missing key, takes the default:
+
+| Key          | Default                      | Use                                                   |
+|--------------|------------------------------|-------------------------------------------------------|
+| `boards`     | none: the run stops          | MiSTer host names, unless `--boards` gives them       |
+| `ssh_user`   | `root`                       | SSH login on the boards                               |
+| `mame_path`  | none: no mount check         | Network ROM mount that must be up after a reboot      |
+| `repository` | `gh repo set-default --view` | GitHub owner/name for `--poll` and GitHub reports     |
+| `workflow`   | `compile-all.yaml`           | GitHub workflow whose builds `--poll` takes           |
+
+```yaml
+boards: [board1.local, board2.local]
+ssh_user: root
+mame_path: /media/fat/<network-mount>/games/mame
+repository: owner/jtcores
+workflow: compile-all.yaml
+```
+
+Unknown keys are an error. The repository is resolved before the run starts,
+and only when the run reaches GitHub: `--poll`, or a full run with
+`--publish-to github`.
 
 ## Results
 
@@ -295,6 +332,25 @@ Each mixer channel saturates before `game_vol` is applied, so a higher core gain
 must leave every game of the core below 0 dBFS at the mixer: the peak minus the
 gain of its `game_vol`. Quieter games beyond that need gain selected per game.
 
+### Mixer saturation
+
+During the CAB replay the capture block counts sample intervals in which
+`snd_peak` was asserted, once per interval even if several channels clipped.
+The count starts at zero on AUD_CTRL start. It excludes the pre-roll and
+post-roll and includes frames before the first video checkpoint. A channel,
+the sum or the final multiplier can saturate even when filtering leaves
+the recorded peak well below 0 dBFS.
+
+After draining the FIFO, Main reads the two extra status words when available
+and writes the decimal count to `audio.peak`. Older readers can still read
+eight words. With an older Main or RBF the file is absent and the review
+table shows a dash. Zero means the counter was present and saw no peaks.
+
+`jtutil regression` stores the count in the `# snd_peak` header of `audio.crc`
+and in the progress JSON under `snd_peak`. A nonzero count triggers a
+warning in the summary and suppresses automatic volume suggestions for
+that game. The count does not affect PCM checksums or the pass verdict.
+
 ### Start-up pops
 
 Games are silent right after reset, so sound in the first 100 ms of the capture
@@ -308,6 +364,18 @@ A capture identical to `ref/` clears `new/`, `fail/`, `error/` and `rejected/`.
 Any other result replaces its own folder and removes the others, except that an
 error keeps `new/`, `fail/` and `rejected/`. `ref/` is changed only by the
 review commands, by `mame-frames` and by audio adoption.
+
+Several accounts can share the results: `jtutil regression` and `jtutil
+mame-frames` write them with permissions for the owner and the group only, and
+the group can change them. To keep the same group in everything they create, set
+it once on the storage, with the setgid bit on its folders. Run these commands
+as the owner of the files while no regression is running:
+
+```sh
+chgrp -R <group> "$JOTEGO/regression"
+chmod -R u+rwX,g+rwX,o= "$JOTEGO/regression"
+find "$JOTEGO/regression" -type d -exec chmod g+s {} +
+```
 
 A `log` row has the time, who wrote it (the short commit, `manual` or `mame`),
 the verdict and the CRC32 of `ref/`, or `--------` when there is none:
@@ -378,7 +446,9 @@ jtutil mame-frames [--core <core>] [--setname a,b] [--dryrun] [--jobs 4] \
 ```
 
 `mame-frames` checks every game that has `new/` and no `ref/`, optionally only
-those of one core or some setnames. For each game it:
+those of one core or some setnames. It compares the frames only: `audio.crc`
+and `audio.flac` are not checked, and a match promotes them with the frames.
+For each game it:
 
 1. copies `new/` to a work folder under `/tmp`
 2. refuses frames that are all black or all identical
