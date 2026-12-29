@@ -14,8 +14,8 @@ jobs:
       actions: read
       contents: read
     env:
-      RUN_ID: '52178619643'
-      CORES: 'argus meikyu nemsis pole bombjack sys1'
+      RUN_ID: '52483323707'
+      CORES: 'argus meikyu nemsis pole bombjack sys1 comsc flstory twin16'
     steps:
       - name: Download release artifacts
         env:
@@ -27,7 +27,6 @@ jobs:
             gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n "release-mister-$c" -D "dl/$c"
           done
           find dl -type f | sort
-          echo "===== beta refs ====="; for f in dl/*/mister/*.yml; do echo "## $f"; grep -n -i -E "beta|unlock" "$f" || echo "(none)"; done; echo "## argus yml head"; head -40 dl/argus/mister/jtargus.yml; echo "## mra zip lines"; grep -rhn -o 'zip="[^"]*"' dl --include=*.mra | sort | uniq -c | sort -rn | head -20; echo "===== end ====="
       - name: Build MiSTer folder tree
         run: |
           set -e
@@ -40,8 +39,14 @@ jobs:
           echo "RBF:"; ls -la bundle/_Arcade/cores
           echo "MRA: $(find bundle -name '*.mra' | wc -l)"
           find bundle -name '*.rbf' -exec sha256sum {} \;
+          # every MRA must point to a core present in the bundle
+          for r in $(grep -rhoP '(?<=<rbf>)[^<]+' bundle --include=*.mra | sort -u); do
+            test -f "bundle/_Arcade/cores/${r}.rbf" && echo "rbf ok: $r" || { echo "missing core for <rbf>$r"; exit 1; }
+          done
+          # no MRA may ask for jtbeta.zip
+          if grep -rl 'jtbeta' bundle --include=*.mra; then echo 'jtbeta found'; exit 1; fi; echo 'jtbeta: none'
       - uses: actions/upload-artifact@v6
         with:
-          name: mister-cores-20261227-argus-meikyu-nemsis-pole-bombjack-sys1
+          name: mister-cores-20261229-argus-meikyu-nemsis-pole-bombjack-sys1-comsc-flstory-twin16
           path: bundle
           retention-days: 30
