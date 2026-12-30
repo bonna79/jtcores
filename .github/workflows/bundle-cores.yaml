@@ -14,8 +14,8 @@ jobs:
       actions: read
       contents: read
     env:
-      RUN_ID: '52483323707'
-      CORES: 'argus meikyu nemsis pole bombjack sys1 comsc flstory twin16'
+      RUN_ID: '52713499468'
+      CORES: '1942 aliens arblst blkout bubl cps1 cps2 flstory gae1 gaiden gals harier kiwi ktiger nemsis outrun pang paroda pktgal pole rastan riders roadf rumble s16 s16b s18 sbaskt sectnz sf shanon shouse simson skykid slap sys1 taitox thundr tmnt toki tora trojan wc'
     steps:
       - name: Download release artifacts
         env:
@@ -47,6 +47,6 @@ jobs:
           if grep -rl 'jtbeta' bundle --include=*.mra; then echo 'jtbeta found'; exit 1; fi; echo 'jtbeta: none'
       - uses: actions/upload-artifact@v6
         with:
-          name: mister-cores-20261229-argus-meikyu-nemsis-pole-bombjack-sys1-comsc-flstory-twin16
+          name: mister-cores-20261230-43-cores
           path: bundle
           retention-days: 30
