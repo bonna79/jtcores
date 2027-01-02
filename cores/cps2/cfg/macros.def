@@ -3,6 +3,7 @@ include ../../cps1/cfg/common.def
 CPS2
 CORENAME=JTCPS2
 JTFRAME_SDRAM_LARGE
+JTFRAME_HEADER=68
 
 # OSD options
 [mister|pocket]
@@ -21,4 +22,3 @@ CPS1_NOOBJ
 [mist|sidi]
 CPS_QSOUND_SHIFT
 JTFRAME_OSD_NOLOGO
--JTFRAME_NOSTA
