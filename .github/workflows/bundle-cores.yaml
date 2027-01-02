@@ -14,8 +14,8 @@ jobs:
       actions: read
       contents: read
     env:
-      RUN_ID: '53114228847'
-      CORES: 'cps15 cps2 narc outrun'
+      RUN_ID: '53273308618'
+      CORES: '1942 aliens blkout btiger bubl cal50 castle circus commnd contra cop cps1 cps15 cps2 dd flstory fround gae1 gaiden gals grad3 gunsmk harier kiwi ktiger mx5k mzone nemsis ninja outrun pang paroda pinpon pktgal pole rastan riders roadf roc rumble s16 s16b s18 sarms sbaskt sectnz sf shouse simson slap sys1 taitox thundr tmnt toki tora track trojan twin16 wc wwfss'
     steps:
       - name: Download release artifacts
         env:
@@ -47,6 +47,6 @@ jobs:
           if grep -rl 'jtbeta' bundle --include=*.mra; then echo 'jtbeta found'; exit 1; fi; echo 'jtbeta: none'
       - uses: actions/upload-artifact@v6
         with:
-          name: mister-cores-20270101-cps15-cps2-narc-outrun
+          name: mister-cores-20270102-61-cores
           path: bundle
           retention-days: 30
